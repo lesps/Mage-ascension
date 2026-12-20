@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
-import { drawPractice, FRAME, headline, practiceLayout, toGuide } from '../src/render/Practice';
+import { drawPractice, FRAME, headline, practiceLayout, reminderSpots, toGuide } from '../src/render/Practice';
 import { fitView, View } from '../src/render/Viewport';
 import { FIRE_BOLT, FIREBALL, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
 import { resample, TimedPt } from '../src/core/Trace';
@@ -160,6 +160,69 @@ describe('casting in the practice yard', () => {
   });
 });
 
+describe('the school-mark reminder', () => {
+  it('floats the open schools’ marks after a moment of holding still, and only those', () => {
+    const st = state();
+    st.down({ x: 180, y: 400, t: 0 });
+    st.step(0.1, seeded(1));
+    expect(st.reminding).toBe(false);
+    for (let i = 0; i < 4; i++) st.step(0.1, seeded(1));
+    expect(st.reminding).toBe(true);
+    expect(st.schools).toEqual(['evocation', 'abjuration']);
+    const { ctx, texts } = stubCanvas();
+    drawPractice(ctx, st.view, st, 1000, '0.3.1');
+    const words = texts.map((x) => x.text);
+    expect(words).toContain('Evocation');
+    expect(words).toContain('Abjuration');
+    for (const locked of ['Transmutation', 'Conjuration', 'Necromancy', 'Divination', 'Enchantment', 'Illusion']) expect(words).not.toContain(locked);
+  });
+
+  it('shows nothing until you hold still', () => {
+    const st = state();
+    st.down({ x: 180, y: 400, t: 0 });
+    st.move({ x: 180, y: 380, t: 50 });
+    st.move({ x: 180, y: 340, t: 100 });
+    st.step(1, seeded(1));
+    expect(st.reminding).toBe(false);
+  });
+
+  it('lets you draw from the same press, without counting the hold against your speed', () => {
+    const st = state();
+    const L = practiceLayout(st.view);
+    const pts = resample(FIRE_BOLT.points, 150).map((p, i) => ({ ...toGuide(L, p), t: 2000 + (i / 149) * FIRE_BOLT.parSeconds * 1000 }));
+    st.down({ ...pts[0]!, t: 0 });
+    for (let t = 100; t < 2000; t += 100) {
+      st.move({ x: pts[0]!.x + 2, y: pts[0]!.y - 1, t });
+      st.step(0.1, seeded(1));
+    }
+    expect(st.reminding).toBe(true);
+    for (const p of pts.slice(1)) st.move(p);
+    expect(st.release(seeded(1), 0)).toBe('overchannel');
+    expect(st.last!.score.seconds).toBeLessThan(FIRE_BOLT.parSeconds + 0.15);
+    expect(st.reminding).toBe(false);
+  });
+
+  it('keeps every floating mark on screen and clear of the finger wherever you press', () => {
+    fc.assert(
+      fc.property(size, size, fc.double({ min: 0, max: 1, noNaN: true }), fc.double({ min: 0, max: 1, noNaN: true }), (w, h, fx, fy) => {
+        const v = fitView(w, h);
+        const spots = reminderSpots(v, { x: fx * v.width, y: fy * v.height }, ['evocation', 'abjuration', 'transmutation', 'conjuration', 'necromancy', 'divination', 'enchantment', 'illusion']);
+        const at = { x: fx * v.width, y: fy * v.height };
+        for (const s of spots) {
+          expect(s.center.x - 36).toBeGreaterThanOrEqual(0);
+          expect(s.center.x + 36).toBeLessThanOrEqual(v.width);
+          expect(s.center.y + 36 + 22).toBeLessThanOrEqual(v.height);
+          // Above the text, or clear of it (the label sits under the mark).
+          expect(s.center.y - 36).toBeGreaterThan(100);
+          // Not under the finger, where the hand would hide it (presses well inside the screen).
+          if (at.y > 140 && at.y < v.height - 140) expect(Math.hypot(s.center.x - at.x, s.center.y - at.y)).toBeGreaterThan(50);
+        }
+      }),
+      { numRuns: RUNS },
+    );
+  });
+});
+
 describe('drawing the practice yard', () => {
   for (const [w, h] of SCREENS) {
     it(`fits every line of text on a ${w}x${h} screen, idle, mid-stroke, holding a spell and after a cast`, () => {
@@ -174,6 +237,10 @@ describe('drawing the practice yard', () => {
       mid.down(pts[0]!);
       for (const p of pts.slice(1, 70)) mid.move(p);
       states.push(mid);
+      const reminded = state(v);
+      reminded.down({ x: v.width - 20, y: 130, t: 0 });
+      reminded.step(1, seeded(1));
+      states.push(reminded);
       const holding = state(v);
       trace(holding, WARDING_BOND_OR(SIGILS));
       holding.release(seeded(1), 0);
@@ -188,7 +255,7 @@ describe('drawing the practice yard', () => {
       states.push(after);
       for (const st of states) {
         const { ctx, texts } = stubCanvas();
-        drawPractice(ctx, v, st, 1200, '0.3.0');
+        drawPractice(ctx, v, st, 1200, '0.3.1');
         expect(texts.length).toBeGreaterThan(1);
         for (const t of texts) {
           const [l, r] = textEdges(t);
@@ -198,7 +265,7 @@ describe('drawing the practice yard', () => {
           expect(t.y).toBeLessThan(v.height);
           expect(fontSize(t.font)).toBeGreaterThanOrEqual(11);
         }
-        expect(texts.some((t) => t.text.includes('0.3.0'))).toBe(true);
+        expect(texts.some((t) => t.text.includes('0.3.1'))).toBe(true);
       }
     });
   }
