@@ -46,6 +46,10 @@ export const TUNING = {
     dropAbove: 0.4,
     /** ...and this much worse than the best sigil's. */
     margin: 0.25,
+    /** A finger that stays within this many logical units of where it went down is holding still... */
+    stillRadius: 10,
+    /** ...and after this many seconds of holding still, the school marks float up as a reminder. */
+    remindAfter: 0.35,
   },
   /** Reading the shape step's stroke as a line or a circle (see Shape.ts). */
   shape: {

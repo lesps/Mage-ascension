@@ -1,8 +1,9 @@
 import { readShape } from '../core/Shape';
 import { Selector } from '../core/Select';
-import { Sigil, SIGILS } from '../core/Sigils';
+import { School, Sigil, SIGILS } from '../core/Sigils';
 import { Spell, spellOf } from '../core/Spells';
 import { pathLength, TimedPt, TraceScore } from '../core/Trace';
+import { TUNING } from '../core/Tuning';
 import { YardEvent, Yard } from '../core/Yard';
 import {
   emptyFx,
@@ -46,8 +47,9 @@ export function scoreLine(s: TraceScore): string {
  * The practice yard: pick a spell by drawing its sigil, then draw its shape onto training dummies.
  * Plain state with no DOM, so tests can drive it; App feeds it pointer positions in logical units.
  *
- * In the select phase the stroke narrows the known sigils as it grows; lifting scores it against the
- * one that fits best. A fizzle or backfire ends there. A spell that casts is held, and the next
+ * In the select phase the stroke starts with a school's mark, drawn anywhere, and narrows the known
+ * sigils as it grows; holding still first floats the marks as a reminder, and the stroke then starts
+ * from that same press. Lifting scores it against the sigil that fits best. A fizzle or backfire ends there. A spell that casts is held, and the next
  * stroke is its shape: a line or a circle, read and cast at the dummies. A tap lets a held spell go.
  */
 export class PracticeState {
@@ -71,6 +73,9 @@ export class PracticeState {
   streak = 0;
   /** Seconds since anything happened, for the idle demo of each sigil. */
   idle = 0;
+  /** How long the finger has held still since it went down, and whether the school marks are floating as a reminder. */
+  still = 0;
+  reminding = false;
 
   constructor(readonly known: Sigil[] = SIGILS) {
     this.selector = new Selector(known, practiceLayout(this.view).unit);
@@ -84,15 +89,28 @@ export class PracticeState {
     this.yard.place(L.field.x, L.field.y, L.field.width, L.field.height);
   }
 
+  /** The schools the known sigils belong to, in order: what the reminder shows. */
+  get schools(): School[] {
+    return [...new Set(this.known.map((s) => s.school))];
+  }
+
   down(p: TimedPt): void {
     this.stroke = [p];
     this.drawing = true;
     this.idle = 0;
+    this.still = 0;
+    this.reminding = false;
     if (this.phase === 'select') this.selector.reset();
   }
 
   move(p: TimedPt): void {
     if (!this.drawing) return;
+    const s0 = this.stroke[0]!;
+    if (this.stroke.length === 1 && Math.hypot(p.x - s0.x, p.y - s0.y) < TUNING.select.stillRadius) {
+      // Still holding: the stroke starts when the finger sets off, so a pause to read the reminder costs no speed.
+      s0.t = p.t;
+      return;
+    }
     const q = this.stroke[this.stroke.length - 1];
     if (q && Math.hypot(p.x - q.x, p.y - q.y) < 0.5) return;
     this.stroke.push(p);
@@ -102,12 +120,14 @@ export class PracticeState {
   cancel(): void {
     this.stroke = [];
     this.drawing = false;
+    this.reminding = false;
     this.selector.reset();
   }
 
   /** The finger lifted. Returns what happened, for haptics: the trace's outcome, 'cast' or null. */
   release(rng: Rng, now: number): 'backfire' | 'fizzle' | 'clean' | 'overchannel' | 'cast' | 'let-go' | null {
     this.drawing = false;
+    this.reminding = false;
     const stroke = this.stroke;
     return this.phase === 'select' ? this.releaseTrace(stroke, rng, now) : this.releaseShape(stroke, rng, now);
   }
@@ -177,6 +197,10 @@ export class PracticeState {
 
   step(dt: number, rng: Rng): void {
     this.idle += dt;
+    if (this.drawing && this.stroke.length === 1) {
+      this.still += dt;
+      if (this.phase === 'select' && this.still >= TUNING.select.remindAfter) this.reminding = true;
+    }
     this.yard.step(dt);
     for (const e of this.yard.events.splice(0)) this.show(e, rng);
     for (const d of this.yard.dummies) if (d.burning > 0 && rng() < dt * 30) spawnEmber(this.fx, { x: d.x, y: d.y - 8 }, rng);

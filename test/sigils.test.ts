@@ -8,6 +8,8 @@ import {
   FLAME,
   GLYPHS,
   layout,
+  OPENINGS,
+  SCHOOLS,
   SIGILS,
   START,
   startsWith,
@@ -35,6 +37,7 @@ describe('glyphs', () => {
 
   it('records the direction each glyph starts and ends in', () => {
     expect(EVOCATION_OPENING.entry * DEG).toBeCloseTo(-90);
+    expect(ABJURATION_OPENING.entry * DEG).toBeCloseTo(90);
     expect(ABJURATION_OPENING.exit * DEG).toBeCloseTo(0);
     for (const g of GLYPHS) expect(Number.isFinite(g.entry) && Number.isFinite(g.exit)).toBe(true);
   });
@@ -114,6 +117,48 @@ function spread(a: { x: number; y: number }[], b: { x: number; y: number }[], le
   const [ra, rb] = [cut(a), cut(b)];
   return ra.reduce((s, p, i) => s + Math.hypot(p.x - rb[i]!.x, p.y - rb[i]!.y), 0) / ra.length / len;
 }
+
+describe('school openings', () => {
+  const marks = SCHOOLS.map((s) => OPENINGS[s]);
+
+  it('gives every one of the eight schools its own mark', () => {
+    expect(new Set(marks).size).toBe(8);
+    expect(new Set(marks.map((g) => g.id)).size).toBe(8);
+  });
+
+  it('makes all eight marks differ within their first third, so a later school can’t blur an early one', () => {
+    const at0 = (g: (typeof marks)[number]) => g.points.map((q) => ({ x: q.x - g.points[0]!.x, y: q.y - g.points[0]!.y }));
+    for (const [i, a] of marks.entries())
+      for (const b of marks.slice(i + 1)) {
+        const len = Math.min(pathLength(a.points), pathLength(b.points)) / 3;
+        expect(spread(at0(a), at0(b), len), `${a.id} vs ${b.id}`).toBeGreaterThan(0.3);
+      }
+  });
+
+  it('starts and ends every mark on a straight stretch, so the corner into the next glyph stays sharp', () => {
+    const straight = (pts: { x: number; y: number }[]) => {
+      // The stretch over the first 0.25 units: no point strays from the chord.
+      const out = [pts[0]!];
+      let d = 0;
+      for (let i = 1; i < pts.length && d < 0.25; i++) {
+        d += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+        out.push(pts[i]!);
+      }
+      const [a, b] = [out[0]!, out[out.length - 1]!];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      return Math.max(...out.map((p) => Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / len));
+    };
+    for (const g of marks) {
+      expect(straight(g.points), `${g.id} start`).toBeLessThan(0.01);
+      expect(straight([...g.points].reverse()), `${g.id} end`).toBeLessThan(0.01);
+    }
+  });
+
+  it('start off in eight different directions, at least 40 degrees apart', () => {
+    for (const [i, a] of marks.entries())
+      for (const b of marks.slice(i + 1)) expect(Math.abs(angleBetween(a.entry, b.entry)) * DEG, `${a.id} vs ${b.id}`).toBeGreaterThanOrEqual(40);
+  });
+});
 
 describe('the selection tree', () => {
   const tree = selectionTree(SIGILS);

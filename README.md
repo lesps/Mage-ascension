@@ -9,23 +9,27 @@ Add to Home Screen or Install menu).
 ## Where it stands
 
 Milestone 3 of 8, selecting and shaping. The app opens on a practice yard with five training
-dummies and six spells in two schools:
+dummies and six spells in two schools. Every spell starts with its school's mark, drawn anywhere:
 
-- **Evocation** (orange) opens with a short stroke straight up: Fire Bolt (a flame), Lightning
-  Bolt (a zigzag) and Fireball (the flame, then a starburst round its top).
-- **Abjuration** (blue) opens with a short stroke to the right: Shield (a shield's outline),
-  Warding Bond (a figure of eight) and Dispel Magic (a slash and a curl).
+- **Evocation** (orange), a spark: straight up, then down and right. Then Fire Bolt (a flame),
+  Lightning Bolt (a zigzag) or Fireball (the flame, then a starburst round its top).
+- **Abjuration** (blue), a wall's corner: straight down, then right. Then Shield (a shield's
+  outline), Warding Bond (a figure of eight) or Dispel Magic (a slash and a curl).
 
-A cast has two strokes. First draw the sigil from the dot. The opening picks the school, and as you
-go on, faint branches show only the spells that still fit, with their names, until one remains.
-Lifting scores the stroke as in milestone 2 (backfire, fizzle, clean cast or overchannel). Fire
-Bolt sits inside Fireball: lift after the flame for Fire Bolt, or carry on into the burst for
+Hold your finger still for a moment and the open schools' marks float above it as a reminder; draw
+from that same press, and the hold doesn't count against your speed. Once the mark shows the
+school, faint branches show only that school's spells that still fit, with their names, until one
+remains. Lifting scores the stroke as in milestone 2 (backfire, fizzle, clean cast or overchannel).
+Fire Bolt sits inside Fireball: lift after the flame for Fire Bolt, or carry on into the burst for
 Fireball. A spell that casts is then held, and the second stroke places it: a line for Fire Bolt
 (first dummy hit), Lightning Bolt (every dummy along it) and Warding Bond (from one dummy to
 another, which then share damage), or a circle for Fireball (everything inside), Shield (a ward
 that soaks damage) and Dispel Magic (ends wards and bonds). A tap lets a held spell go. Damage
 rolls the SRD dice (1d10, 8d6) times the trace's power, and the dummies show numbers, flinch,
 burn and crackle. When idle, a dot traces each sigil in turn at its par speed.
+
+All eight schools have their marks designed already (each starts off in its own direction and has
+its own shape), so schools added later can't make an early mark ambiguous.
 
 Sigils follow the grammar in the sigil compression design: each is a school opening plus a chain of
 glyphs joined at sharp corners, so a later milestone can swap a mastered glyph for a short seal.

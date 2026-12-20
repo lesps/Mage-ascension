@@ -1,6 +1,8 @@
 import { pathLength, type Pt } from './Trace';
 
-export type School = 'evocation' | 'abjuration' | 'transmutation';
+/** The eight schools of magic, as in the SRD. Evocation and Abjuration are open in this build. */
+export const SCHOOLS = ['evocation', 'abjuration', 'transmutation', 'conjuration', 'necromancy', 'divination', 'enchantment', 'illusion'] as const;
+export type School = (typeof SCHOOLS)[number];
 
 /**
  * A glyph is one stroke, drawn in a set direction, inside its own box from -1 to 1 (y down). It is
@@ -151,11 +153,48 @@ export const START = p(0, 0);
 
 // ---- Glyphs ----
 
-/** Evocation's opening: a short stroke straight up, like a torch's handle. */
-export const EVOCATION_OPENING = glyph('evocation-opening', lines(p(0, 1), p(0, -1)));
+/** A curve through `ctrl`, then a short straight tail to `end`, so a mark never ends partway through a curve. */
+function curveThenTail(ctrl: Pt[], end: Pt): Pt[] {
+  return [...curve(ctrl), ...lines(ctrl[ctrl.length - 1]!, end).slice(1)];
+}
 
-/** Abjuration's opening: a short stroke to the right, like a line drawn on the ground. */
-export const ABJURATION_OPENING = glyph('abjuration-opening', lines(p(-0.7, 0), p(0.7, 0)));
+/**
+ * Each school's opening mark: a short stroke drawn anywhere that names the school. Every mark starts
+ * off in its own direction (45 degrees apart round the compass) and has its own shape, and starts
+ * and ends on a straight stretch so the corner into the next glyph stays sharp. All eight are
+ * designed now, though only two schools are open, so a later school can't make an early mark
+ * ambiguous; a test checks they all differ within their first third.
+ */
+export const OPENINGS: Record<School, Glyph> = {
+  /** A spark: straight up, then a sharp leap down and right. */
+  evocation: glyph('evocation-opening', lines(p(-0.4, 0.9), p(-0.4, -0.9), p(0.55, 0.3))),
+  /** A wall's corner: straight down, then right along the ground. */
+  abjuration: glyph('abjuration-opening', lines(p(-0.6, -0.8), p(-0.6, 0.6), p(0.8, 0.6))),
+  /** A turn: right, loop back up and round underneath, then away right again. */
+  transmutation: glyph(
+    'transmutation-opening',
+    [
+      ...lines(p(-0.9, 0.2), p(0.2, 0.2)).slice(0, -1),
+      ...curveThenTail([p(0.2, 0.2), p(0.5, -0.2), p(0.2, -0.7), p(-0.3, -0.5), p(-0.4, 0.1), p(-0.1, 0.55)], p(0.85, 0.75)),
+    ],
+  ),
+  /** A summoning arc: left, round and down, back along the bottom to the right. */
+  conjuration: glyph('conjuration-opening', [
+    ...lines(p(0.7, -0.7), p(0.1, -0.7)).slice(0, -1),
+    ...curveThenTail([p(0.1, -0.7), p(-0.5, -0.45), p(-0.65, 0.1), p(-0.35, 0.55), p(0.1, 0.7)], p(0.8, 0.7)),
+  ]),
+  /** A scythe: down and left on a slant, then straight down. */
+  necromancy: glyph('necromancy-opening', lines(p(0.6, -0.9), p(-0.3, 0), p(-0.3, 0.9))),
+  /** An eye: a diamond from its left point, up and right first. */
+  divination: glyph('divination-opening', lines(p(-0.65, 0.2), p(0, -0.55), p(0.65, 0.2), p(0, 0.95), p(-0.65, 0.2))),
+  /** A wave of charm: down and right, up, down, up again. */
+  enchantment: glyph('enchantment-opening', lines(p(-0.9, -0.25), p(-0.45, 0.25), p(0, -0.25), p(0.45, 0.25), p(0.9, -0.25))),
+  /** A trick of the light: up and left on a slant, across the top, back down across the first slant. */
+  illusion: glyph('illusion-opening', lines(p(0.7, 0.8), p(-0.7, -0.8), p(0.7, -0.8), p(-0.7, 0.8))),
+};
+
+export const EVOCATION_OPENING = OPENINGS.evocation;
+export const ABJURATION_OPENING = OPENINGS.abjuration;
 
 /**
  * The flame, exactly as milestone 2's Fire Bolt: start at the bottom, sweep up the left side to a
@@ -224,7 +263,7 @@ export const CROOK = glyph(
   spans([p(0.7, 1), p(-0.4, -0.1)], [p(-0.4, -0.1), p(-0.55, -0.55), p(-0.2, -0.95), p(0.3, -0.85), p(0.45, -0.4), p(0.15, -0.2), p(0.0, -0.45)]),
 );
 
-export const GLYPHS: Glyph[] = [EVOCATION_OPENING, ABJURATION_OPENING, FLAME, ZIGZAG, BURST, SHIELD_OUTLINE, LINKS, CROOK];
+export const GLYPHS: Glyph[] = [...Object.values(OPENINGS), FLAME, ZIGZAG, BURST, SHIELD_OUTLINE, LINKS, CROOK];
 
 // ---- Spells ----
 

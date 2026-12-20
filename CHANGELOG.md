@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.1 (2026-12-20)
+
+A better way to pick the school, after your feel test of 0.3.0.
+
+- Each school now opens with its own short mark, drawn anywhere: Evocation a spark (up, then down
+  and right), Abjuration a wall's corner (down, then right). There's no start dot to hunt for.
+- Hold your finger still for a moment and the open schools' marks float above it as a reminder.
+  Draw from that same press; the hold doesn't count against your speed.
+- Nothing shows while you draw the mark unless you ask with a hold; once the school is clear, only
+  that school's spells branch out.
+- All eight schools' marks are designed now, and tests check that they all differ within their
+  first third and start and end on straight stretches.
+- Fire Bolt's par time is 1.5 s with its new mark.
+
 ## 0.3.0 (2026-12-20)
 
 Milestone 3, selecting and shaping.

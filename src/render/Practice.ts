@@ -1,5 +1,4 @@
-import { selectionTree } from '../core/Select';
-import { School, Sigil, SIGILS } from '../core/Sigils';
+import { OPENINGS, School, Sigil, SIGILS } from '../core/Sigils';
 import { Pt, resample } from '../core/Trace';
 import { Dummy } from '../core/Yard';
 import type { PracticeState } from '../ui/Practice';
@@ -21,8 +20,26 @@ export const COLORS = {
 };
 
 /** Each school's colour, for its guides, shapes and labels. */
-export const SCHOOL_COLORS: Record<School, string> = { evocation: '#ffb347', abjuration: '#7ad7ff', transmutation: '#8fe39a' };
-export const SCHOOL_NAMES: Record<School, string> = { evocation: 'Evocation', abjuration: 'Abjuration', transmutation: 'Transmutation' };
+export const SCHOOL_COLORS: Record<School, string> = {
+  evocation: '#ffb347',
+  abjuration: '#7ad7ff',
+  transmutation: '#8fe39a',
+  conjuration: '#ffd27a',
+  necromancy: '#b0a4c8',
+  divination: '#e6f2ff',
+  enchantment: '#ff9ad5',
+  illusion: '#c9a8ff',
+};
+export const SCHOOL_NAMES: Record<School, string> = {
+  evocation: 'Evocation',
+  abjuration: 'Abjuration',
+  transmutation: 'Transmutation',
+  conjuration: 'Conjuration',
+  necromancy: 'Necromancy',
+  divination: 'Divination',
+  enchantment: 'Enchantment',
+  illusion: 'Illusion',
+};
 
 /** Normalized distance at which a point of the stroke turns from gold to orange, and from orange to red. */
 const NEAR = 0.12;
@@ -45,9 +62,6 @@ export const sigilBox = (s: Sigil): Box => boxOf(s.points);
 
 /** The frame every sigil is laid out in, so the guide can show all of them at one size. */
 export const FRAME = boxOf(SIGILS.flatMap((s) => s.points));
-
-/** The selection tree's root branches: each school's opening, to show before a stroke starts. */
-const ROOT = selectionTree(SIGILS);
 
 /** At most this many logical units per frame unit: Fire Bolt's flame shows at milestone 2's size (380 tall) and no bigger. */
 const MAX_UNIT = 380 / 6;
@@ -247,24 +261,92 @@ function liveGuides(st: PracticeState, L: PracticeLayout): { sigil: Sigil; pts: 
   }));
 }
 
+/** Each floating mark's size (logical units per box unit) and the cell it sits in. */
+const REMIND_SIZE = 28;
+const CELL_W = 84;
+const CELL_H = 100;
+
+/**
+ * Where a long press floats each open school's mark: in rows of up to four just above the finger
+ * (below it when there's no room above), so the hand never covers them. Only open schools show,
+ * since the others can't be cast yet.
+ */
+export function reminderSpots(v: View, at: Pt, schools: School[]): { school: School; center: Pt }[] {
+  const cols = Math.min(4, schools.length);
+  const rows = Math.ceil(schools.length / cols);
+  const [bw, bh] = [cols * CELL_W, rows * CELL_H];
+  const left = Math.max(8, Math.min(v.width - 8 - bw, at.x - bw / 2));
+  let top = at.y - 56 - bh;
+  if (top < 106) top = at.y + 56;
+  top = Math.max(106, Math.min(v.height - 8 - bh, top));
+  return schools.map((school, i) => {
+    const [r, c] = [Math.floor(i / cols), i % cols];
+    const inRow = Math.min(cols, schools.length - r * cols);
+    const shift = ((cols - inRow) * CELL_W) / 2;
+    return { school, center: { x: left + shift + (c + 0.5) * CELL_W, y: top + r * CELL_H + REMIND_SIZE + 6 } };
+  });
+}
+
+function drawReminder(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, at: Pt, fade: number): void {
+  for (const { school, center } of reminderSpots(v, at, st.schools)) {
+    const color = SCHOOL_COLORS[school];
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = 'rgba(20, 16, 42, 0.75)';
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, REMIND_SIZE + 8, 0, Math.PI * 2);
+    ctx.fill();
+    const pts = resample(OPENINGS[school].points, 40).map((p) => ({ x: center.x + p.x * REMIND_SIZE, y: center.y + p.y * REMIND_SIZE }));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3.5;
+    polyline(ctx, pts);
+    // One arrowhead at the end shows the way round.
+    const [a, b] = [pts[pts.length - 3]!, pts[pts.length - 1]!];
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    ctx.beginPath();
+    ctx.moveTo(b.x + Math.cos(ang + 2.6) * 9, b.y + Math.sin(ang + 2.6) * 9);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineTo(b.x + Math.cos(ang - 2.6) * 9, b.y + Math.sin(ang - 2.6) * 9);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(pts[0]!.x, pts[0]!.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    label(ctx, v, SCHOOL_NAMES[school], { x: center.x, y: center.y + REMIND_SIZE + 22 }, alpha(color, fade));
+  }
+  ctx.globalAlpha = 1;
+}
+
 /** Seconds each sigil is shown in the idle demo. */
 const DEMO_SECONDS = 3.2;
 
 function drawSelect(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, L: PracticeLayout, now: number, since: number): void {
-  const origin = toGuide(L, { x: 0, y: 0 });
   if (st.drawing) {
-    const guides = liveGuides(st, L);
-    const locked = st.selector.locked;
-    for (const g of guides) guideLine(ctx, g.pts, SCHOOL_COLORS[g.sigil.school], locked ? 1.4 : 0.8);
-    if (locked) arrows(ctx, guides[0]!.pts, alpha(SCHOOL_COLORS[locked.school], 0.6), 10);
-    const taken: Box[] = [];
-    for (const g of guides) label(ctx, v, g.sigil.name, g.pts[g.pts.length - 1]!, SCHOOL_COLORS[g.sigil.school], taken);
+    const s0 = st.stroke[0]!;
+    const schools = new Set(st.selector.alive.map((s) => s.school));
+    if (schools.size === 1) {
+      // The school is known: show only its spells that still fit, branching from where you started.
+      const guides = liveGuides(st, L);
+      const locked = st.selector.locked;
+      for (const g of guides) guideLine(ctx, g.pts, SCHOOL_COLORS[g.sigil.school], locked ? 1.4 : 0.8);
+      if (locked) arrows(ctx, guides[0]!.pts, alpha(SCHOOL_COLORS[locked.school], 0.6), 10);
+      const taken: Box[] = [];
+      for (const g of guides) label(ctx, v, g.sigil.name, g.pts[g.pts.length - 1]!, SCHOOL_COLORS[g.sigil.school], taken);
+    } else if (st.reminding) drawReminder(ctx, v, st, s0, st.stroke.length > 1 ? 0.55 : 1);
     ctx.strokeStyle = 'rgba(255, 210, 122, 0.25)';
     ctx.lineWidth = 16;
     polyline(ctx, st.stroke);
     ctx.strokeStyle = COLORS.stroke;
     ctx.lineWidth = 4.5;
     polyline(ctx, st.stroke);
+    if (st.stroke.length === 1) {
+      ctx.fillStyle = COLORS.good;
+      ctx.beginPath();
+      ctx.arc(s0.x, s0.y, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
     return;
   }
   // A trace that fizzled or backfired stays for a moment, coloured by where it strayed.
@@ -272,7 +354,7 @@ function drawSelect(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, L
     drawLastTrace(ctx, st, Math.max(0.3, 1 - since / 2.5));
     return;
   }
-  // Idle: the two openings, and one sigil at a time traced by the pace dot.
+  // Idle: one sigil at a time, traced by the pace dot at par speed.
   const k = Math.floor(st.idle / DEMO_SECONDS) % st.known.length;
   const demo = st.known[k]!;
   const demoPts = resample(demo.points, 160).map((p) => toGuide(L, p));
@@ -280,22 +362,10 @@ function drawSelect(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, L
   guideLine(ctx, demoPts, SCHOOL_COLORS[demo.school], 0.55);
   comet(ctx, demoPts, (t - 0.4) / demo.parSeconds);
   label(ctx, v, demo.name, demoPts[demoPts.length - 1]!, alpha(SCHOOL_COLORS[demo.school], 0.9));
-  for (const b of ROOT.branches) {
-    const pts = b.points.map((p) => toGuide(L, p));
-    const school = b.node.sigils[0]!.school;
-    guideLine(ctx, pts, SCHOOL_COLORS[school], 1.6);
-    arrows(ctx, pts, SCHOOL_COLORS[school], 6);
-    const end = pts[pts.length - 1]!;
-    const dir = { x: end.x - pts[0]!.x, y: end.y - pts[0]!.y };
-    const len = Math.hypot(dir.x, dir.y) || 1;
-    label(ctx, v, SCHOOL_NAMES[school], { x: end.x + (dir.x / len) * 44, y: end.y + (dir.y / len) * 18 - (dir.y === 0 ? 0 : 0) }, SCHOOL_COLORS[school]);
-  }
-  ctx.fillStyle = COLORS.good;
-  ctx.globalAlpha = 0.85;
+  ctx.fillStyle = alpha(SCHOOL_COLORS[demo.school], 0.8);
   ctx.beginPath();
-  ctx.arc(origin.x, origin.y, 8 + 2 * Math.sin(now / 250), 0, Math.PI * 2);
+  ctx.arc(demoPts[0]!.x, demoPts[0]!.y, 6 + 1.5 * Math.sin(now / 250), 0, Math.PI * 2);
   ctx.fill();
-  ctx.globalAlpha = 1;
 }
 
 /** The last trace, coloured by how far each part strayed from its sigil: gold on the line, red off it. */
@@ -334,11 +404,12 @@ export function headline(st: PracticeState): { title: string; detail: string; co
     const alive = st.selector.alive;
     const locked = st.selector.locked;
     const schools = new Set(alive.map((s) => s.school));
-    const title = locked ? locked.name : schools.size === 1 ? SCHOOL_NAMES[alive[0]!.school] : 'Drawing…';
+    if (schools.size > 1) return { title: st.reminding ? 'Draw a school’s mark' : 'Drawing…', detail: st.reminding ? 'Start from where you’re holding' : 'Hold still to see the school marks', color: COLORS.ink };
+    const title = locked ? locked.name : SCHOOL_NAMES[alive[0]!.school];
     return { title, detail: locked ? 'Keep going and lift at the end' : alive.map((s) => s.name).join(' · '), color: locked ? SCHOOL_COLORS[locked.school] : COLORS.ink };
   }
   if (st.message) return st.message;
-  return { title: 'Draw a spell', detail: 'Start at the dot and follow a school’s stroke', color: COLORS.ink };
+  return { title: 'Draw a spell', detail: 'Start with a school’s mark, or hold to see them', color: COLORS.ink };
 }
 
 /** Draws the practice yard in logical units. `now` is in milliseconds, on the same clock as the state's `lastAt`. */
