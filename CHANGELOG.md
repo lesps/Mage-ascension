@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0 (2026-12-20)
+
+Milestone 3, selecting and shaping.
+
+- A practice yard with five training dummies replaces the single-sigil sandbox.
+- Six spells in two schools, picked by drawing: Evocation (Fire Bolt, Lightning Bolt, Fireball)
+  opens with a stroke up, Abjuration (Shield, Warding Bond, Dispel Magic) with a stroke right.
+  Faint branches show the spells that still fit as you draw, and narrow until one remains.
+- Sigils are now a school opening plus a chain of glyphs joined at sharp corners, following the
+  sigil compression design. Milestone 2's flame is unchanged as the flame glyph, but Fire Bolt now
+  starts with Evocation's opening, so its par time is 1.4 s and its guide is about 5% smaller.
+- Fire Bolt is the start of Fireball: lift after the flame for Fire Bolt, or carry on into the burst.
+- A spell that casts is held for its shape: a line (Fire Bolt, Lightning Bolt, Warding Bond) or a
+  circle (Fireball, Shield, Dispel Magic). A tap lets it go; the wrong shape asks again.
+- Dummies take SRD dice damage times the trace's power, show floating numbers, flinch, burn and
+  crackle; Shield wards soak damage, Warding Bond splits it between two dummies, Dispel Magic ends both.
+- When idle, a dot traces each sigil in turn at par speed.
+- Scoring is split into a shape match and a spell score; selection and shape thresholds join the
+  scoring knobs in `src/core/Tuning.ts`.
+
 ## 0.2.0 (2026-12-20)
 
 Milestone 2, the tracing sandbox.

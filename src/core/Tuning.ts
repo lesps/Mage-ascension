@@ -32,6 +32,34 @@ export const TUNING = {
   overchannelPrecision: 0.88,
   /** Spell power as a multiple of the spell's written power. */
   power: { backfire: -0.5, cleanMin: 0.8, cleanMax: 1.2, overMin: 1.5, overMax: 2 },
+  /** Picking a spell by drawing it: how the stroke so far narrows the known sigils (see Select.ts). */
+  select: {
+    /** Nothing drops until the stroke is this many logical units long. */
+    minLength: 28,
+    /** Re-measure each time the stroke grows by this many logical units. */
+    step: 6,
+    /** Points the stroke so far and each sigil's opening stretch are resampled to. */
+    samples: 32,
+    /** How much bigger or smaller than the guide a sigil may be drawn and still be recognised. */
+    band: 1.6,
+    /** A sigil drops when its prefix error is above this... */
+    dropAbove: 0.4,
+    /** ...and this much worse than the best sigil's. */
+    margin: 0.25,
+  },
+  /** Reading the shape step's stroke as a line or a circle (see Shape.ts). */
+  shape: {
+    /** Strokes shorter than this many logical units are taps. */
+    minLength: 36,
+    /** A line's ends are at least this fraction of its drawn length apart. */
+    lineStraightness: 0.86,
+    /** A circle goes at least this far round its centre (in turns)... */
+    circleMinTurns: 0.75,
+    /** ...and no more than this. */
+    circleMaxTurns: 1.6,
+    /** How far a circle's radius may wander, as a fraction of its mean radius (standard deviation). */
+    circleWobble: 0.3,
+  },
 };
 
 export type Tuning = typeof TUNING;

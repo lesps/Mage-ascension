@@ -1,23 +1,22 @@
 import { Profile } from '../meta/Profile';
 import { Store } from '../meta/Store';
-import { SANDBOX_SIGIL } from '../core/Sigils';
 import { TimedPt } from '../core/Trace';
-import { COLORS, drawSandbox } from '../render/Sandbox';
+import { COLORS, drawPractice } from '../render/Practice';
 import { fitView, Insets, NO_INSETS, toView, View } from '../render/Viewport';
-import { SandboxState } from './Sandbox';
+import { PracticeState } from './Practice';
 import { Updates } from './Updates';
 
 declare const __APP_VERSION__: string;
 
 /**
- * Owns the canvas, sizing, input and the frame loop. For now its one screen is the tracing sandbox.
+ * Owns the canvas, sizing, input and the frame loop. For now its one screen is the practice yard.
  * Drawing happens in logical units (see Viewport): the short side of the screen is always 360.
  */
 export class App {
   private readonly ctx: CanvasRenderingContext2D;
   private view: View = fitView(1, 1);
   private readonly fingers = new Set<number>();
-  private readonly sandbox = new SandboxState(SANDBOX_SIGIL);
+  private readonly practice = new PracticeState();
   /** The finger that is tracing; other fingers are ignored until it lifts. */
   private tracer: number | null = null;
   private lastFrame = 0;
@@ -45,24 +44,25 @@ export class App {
       this.fingers.add(e.pointerId);
       if (this.tracer === null) {
         this.tracer = e.pointerId;
-        this.sandbox.down(at(e));
+        this.practice.down(at(e));
       }
     });
     c.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.tracer) return;
       // A phone reports more points than it fires events for; take them all for a smooth stroke.
       const all = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
-      for (const p of all.length ? all : [e]) this.sandbox.move(at(p));
+      for (const p of all.length ? all : [e]) this.practice.move(at(p));
     });
     const lift = (e: PointerEvent, scored: boolean) => {
       this.fingers.delete(e.pointerId);
       if (e.pointerId === this.tracer) {
         this.tracer = null;
         if (scored) {
-          this.sandbox.move(at(e));
-          const s = this.sandbox.release(this.sandbox.stroke, Math.random, performance.now());
-          if (s && s.outcome !== 'fizzle') navigator.vibrate?.(s.outcome === 'backfire' ? [30, 40, 60] : 20);
-        } else this.sandbox.cancel();
+          this.practice.move(at(e));
+          const r = this.practice.release(Math.random, performance.now());
+          if (r === 'backfire') navigator.vibrate?.([30, 40, 60]);
+          else if (r === 'clean' || r === 'overchannel' || r === 'cast') navigator.vibrate?.(20);
+        } else this.practice.cancel();
       }
       this.calmUpdate();
     };
@@ -93,18 +93,18 @@ export class App {
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     this.view = fitView(w, h, this.safeArea());
-    this.sandbox.view = this.view;
+    this.practice.resize(this.view);
     if (!this.lastFrame) {
       this.lastFrame = performance.now();
       requestAnimationFrame((t) => this.frame(t));
     }
   }
 
-  /** Runs every frame: the guide's pace dot and cast effects are always moving. The browser pauses it when hidden. */
+  /** Runs every frame: the guide's pace dot, the dummies and cast effects are always moving. The browser pauses it when hidden. */
   private frame(now: number): void {
     const dt = Math.min(0.05, Math.max(0, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
-    this.sandbox.step(dt, Math.random);
+    this.practice.step(dt, Math.random);
     this.render(now);
     requestAnimationFrame((t) => this.frame(t));
   }
@@ -116,7 +116,7 @@ export class App {
     ctx.fillStyle = COLORS.sky;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.x, dpr * v.y);
-    drawSandbox(ctx, v, this.sandbox, now, __APP_VERSION__);
+    drawPractice(ctx, v, this.practice, now, __APP_VERSION__);
   }
 
   private insetProbe: HTMLElement | null = null;

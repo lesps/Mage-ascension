@@ -1,4 +1,4 @@
-import { Sigil } from './Sigils';
+import type { Sigil } from './Sigils';
 import { TUNING, Tuning } from './Tuning';
 
 export interface Pt {
@@ -105,24 +105,43 @@ export function powerOf(outcome: Outcome, quality: number, tuning: Tuning = TUNI
   }
 }
 
+export interface ShapeMatch {
+  /** 0 to 1: how close the stroke's shape is to the template's. */
+  precision: number;
+  /** The stroke resampled to `samples` points, where it was drawn, and each point's distance from the template. */
+  points: Pt[];
+  errors: number[];
+}
+
 /**
- * Scores a finger's stroke against a known sigil: both are resampled to the same number of points
- * along their length and normalized, then compared point by point, so stroke order and direction
- * count. Returns null for a tap or scratch too short to be a cast.
+ * The shape half of scoring: both strokes are resampled to the same number of points along their
+ * length and normalized, then compared point by point, so stroke order and direction count but
+ * place and size don't. Returns null for a tap or scratch too short to be a cast.
  */
-export function scoreTrace(stroke: TimedPt[], sigil: Sigil, tuning: Tuning = TUNING): TraceScore | null {
+export function matchShape(stroke: Pt[], template: Pt[], tuning: Tuning = TUNING): ShapeMatch | null {
   if (stroke.length < 4 || pathLength(stroke) < tuning.minStrokeLength) return null;
   const n = tuning.samples;
   const points = resample(stroke, n);
   const mine = normalize(points);
-  const goal = normalize(resample(sigil.points, n));
+  const goal = normalize(resample(template, n));
   const errors = mine.map((p, i) => Math.hypot(p.x - goal[i]!.x, p.y - goal[i]!.y));
   const mean = errors.reduce((s, e) => s + e, 0) / n;
   const { perfectBelow, zeroAt } = tuning.precision;
-  const precision = clamp01(1 - (mean - perfectBelow) / (zeroAt - perfectBelow));
-  const seconds = (stroke[stroke.length - 1]!.t - stroke[0]!.t) / 1000;
+  return { precision: clamp01(1 - (mean - perfectBelow) / (zeroAt - perfectBelow)), points, errors };
+}
+
+/** The spell half of scoring: speed against the sigil's par, then quality, outcome and power. */
+export function scoreSpell(match: ShapeMatch, seconds: number, sigil: Sigil, tuning: Tuning = TUNING): TraceScore {
+  const { precision } = match;
   const speed = speedScore(seconds, sigil, tuning);
   const quality = clamp01(tuning.precisionWeight * precision + (1 - tuning.precisionWeight) * speed);
   const outcome = classify(precision, quality, tuning);
-  return { precision, speed, quality, outcome, power: powerOf(outcome, quality, tuning), seconds, points, errors };
+  return { ...match, speed, quality, outcome, power: powerOf(outcome, quality, tuning), seconds };
+}
+
+/** Scores a finger's stroke against a known sigil: shape first, then speed and power. Null for a tap or scratch. */
+export function scoreTrace(stroke: TimedPt[], sigil: Sigil, tuning: Tuning = TUNING): TraceScore | null {
+  const match = matchShape(stroke, sigil.points, tuning);
+  if (!match) return null;
+  return scoreSpell(match, (stroke[stroke.length - 1]!.t - stroke[0]!.t) / 1000, sigil, tuning);
 }
