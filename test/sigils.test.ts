@@ -27,12 +27,35 @@ describe('glyphs', () => {
     }
   });
 
-  it('keeps milestone 2’s flame exactly as the flame glyph', () => {
-    const pts = FLAME.points;
-    expect(pts).toHaveLength(169);
-    expect(pts.reduce((s, q) => s + q.x, 0)).toBeCloseTo(-3.0982986111111046, 9);
-    expect(pts.reduce((s, q) => s + q.y, 0)).toBeCloseTo(29.168263888888887, 9);
-    expect(pts[0]).toEqual({ x: 0.05, y: 1 });
+  it('keeps milestone 2’s flame, with its tip and base rounded', () => {
+    // Milestone 2's control points: the rounded flame still passes close to every one,
+    // and within a little more of the tip and the base, which are now tight curves.
+    const ctrl = [
+      [0.05, 1], [-0.42, 0.78], [-0.6, 0.32], [-0.44, -0.18], [-0.18, -0.58], [0, -1],
+      [0.24, -0.52], [0.52, -0.08], [0.6, 0.38], [0.4, 0.8], [-0.2, 0.72], [-0.24, 0.36], [-0.06, 0.02], [0.12, -0.28],
+    ];
+    for (const [x, y] of ctrl) {
+      const d = Math.min(...FLAME.points.map((q) => Math.hypot(q.x - x!, q.y - y!)));
+      expect(d, `${x},${y}`).toBeLessThan(0.06);
+    }
+    expect(FLAME.points[0]).toEqual({ x: 0.05, y: 1 });
+  });
+
+  it('are smooth curves inside, with no sharp corner but at their ends', () => {
+    for (const g of GLYPHS) {
+      const pts = resample(g.points, 400);
+      const step = pathLength(g.points) / 399;
+      // Turning over about 0.05 units either side: a corner turns all at once, so 60 degrees or more
+      // over so short a way is a corner, while a tight curve (like the flame's tip) turns less.
+      const w = Math.max(1, Math.round(0.05 / step));
+      let worst = 0;
+      for (let i = w; i < pts.length - w; i++) {
+        const a = Math.atan2(pts[i]!.y - pts[i - w]!.y, pts[i]!.x - pts[i - w]!.x);
+        const b = Math.atan2(pts[i + w]!.y - pts[i]!.y, pts[i + w]!.x - pts[i]!.x);
+        worst = Math.max(worst, Math.abs(angleBetween(a, b)) * DEG);
+      }
+      expect(worst, g.id).toBeLessThan(60);
+    }
   });
 
   it('records the direction each glyph starts and ends in', () => {

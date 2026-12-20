@@ -54,10 +54,13 @@ const p = (x: number, y: number): Pt => ({ x, y });
 const TAU = Math.PI * 2;
 const DEG = 180 / Math.PI;
 
-/** A Catmull-Rom curve through `ctrl`, as `per` points for each span (ends included once). */
-function curve(ctrl: Pt[], per = 12): Pt[] {
+/**
+ * A Catmull-Rom curve through `ctrl`, as `per` points for each span (ends included once). `before`
+ * and `after` are optional phantom points past each end that set the curve's direction there.
+ */
+function curve(ctrl: Pt[], per = 12, before?: Pt, after?: Pt): Pt[] {
   const out: Pt[] = [];
-  const at = (i: number) => ctrl[Math.max(0, Math.min(ctrl.length - 1, i))]!;
+  const at = (i: number) => (i < 0 && before ? before : i >= ctrl.length && after ? after : ctrl[Math.max(0, Math.min(ctrl.length - 1, i))]!);
   for (let i = 0; i < ctrl.length - 1; i++) {
     const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
     for (let j = 0; j < per; j++) {
@@ -70,13 +73,6 @@ function curve(ctrl: Pt[], per = 12): Pt[] {
     }
   }
   out.push(ctrl[ctrl.length - 1]!);
-  return out;
-}
-
-/** Smooth spans joined at sharp corners, as one polyline. */
-function spans(...list: Pt[][]): Pt[] {
-  const out: Pt[] = [];
-  for (const s of list) out.push(...(out.length ? curve(s).slice(1) : curve(s)));
   return out;
 }
 
@@ -153,114 +149,153 @@ export const START = p(0, 0);
 
 // ---- Glyphs ----
 
-/** A curve through `ctrl`, then a short straight tail to `end`, so a mark never ends partway through a curve. */
-function curveThenTail(ctrl: Pt[], end: Pt): Pt[] {
-  return [...curve(ctrl), ...lines(ctrl[ctrl.length - 1]!, end).slice(1)];
+/**
+ * One smooth stroke with straight ends: straight from the first point to the second, a curve through
+ * the middle points that leaves and meets those straight stretches without a kink, then straight
+ * from the second-to-last point to the last. Glyphs are built this way so they never start or end
+ * partway through a curve, and the only sharp corners in a sigil are its joins.
+ */
+function smooth(...ctrl: Pt[]): Pt[] {
+  const n = ctrl.length;
+  const [a, b] = [ctrl[0]!, ctrl[1]!];
+  const [y, z] = [ctrl[n - 2]!, ctrl[n - 1]!];
+  const mid = ctrl.slice(1, n - 1);
+  const unit = (from: Pt, to: Pt) => {
+    const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    return { x: (to.x - from.x) / d, y: (to.y - from.y) / d };
+  };
+  // Phantoms chosen so the curve's tangent at each end runs along its straight stretch.
+  const u = unit(a, b);
+  const second = mid[1] ?? z;
+  const k1 = 2 * Math.hypot(second.x - b.x, second.y - b.y);
+  const before = { x: second.x - k1 * u.x, y: second.y - k1 * u.y };
+  const v = unit(y, z);
+  const penult = mid[mid.length - 2] ?? a;
+  const k2 = 2 * Math.hypot(y.x - penult.x, y.y - penult.y);
+  const after = { x: penult.x + k2 * v.x, y: penult.y + k2 * v.y };
+  const middle = mid.length > 1 ? curve(mid, 14, before, after) : [b];
+  return [...lines(a, b).slice(0, -1), ...middle.slice(0, -1), ...lines(y, z)];
 }
 
 /**
- * Each school's opening mark: a short stroke drawn anywhere that names the school. Every mark starts
- * off in its own direction (45 degrees apart round the compass) and has its own shape, and starts
- * and ends on a straight stretch so the corner into the next glyph stays sharp. All eight are
- * designed now, though only two schools are open, so a later school can't make an early mark
- * ambiguous; a test checks they all differ within their first third.
+ * Each school's opening mark: a short, smooth stroke drawn anywhere that names the school. Every mark
+ * starts off in its own direction (at least 40 degrees apart) and has its own shape, and starts and
+ * ends on a straight stretch so the corner into the next glyph stays sharp. All eight are designed
+ * now, though only two schools are open, so a later school can't make an early mark ambiguous; a
+ * test checks they all differ within their first third.
  */
 export const OPENINGS: Record<School, Glyph> = {
-  /** A spark: straight up, then a sharp leap down and right. */
-  evocation: glyph('evocation-opening', lines(p(-0.4, 0.9), p(-0.4, -0.9), p(0.55, 0.3))),
-  /** A wall's corner: straight down, then right along the ground. */
-  abjuration: glyph('abjuration-opening', lines(p(-0.6, -0.8), p(-0.6, 0.6), p(0.8, 0.6))),
-  /** A turn: right, loop back up and round underneath, then away right again. */
-  transmutation: glyph(
-    'transmutation-opening',
-    [
-      ...lines(p(-0.9, 0.2), p(0.2, 0.2)).slice(0, -1),
-      ...curveThenTail([p(0.2, 0.2), p(0.5, -0.2), p(0.2, -0.7), p(-0.3, -0.5), p(-0.4, 0.1), p(-0.1, 0.55)], p(0.85, 0.75)),
-    ],
-  ),
-  /** A summoning arc: left, round and down, back along the bottom to the right. */
-  conjuration: glyph('conjuration-opening', [
-    ...lines(p(0.7, -0.7), p(0.1, -0.7)).slice(0, -1),
-    ...curveThenTail([p(0.1, -0.7), p(-0.5, -0.45), p(-0.65, 0.1), p(-0.35, 0.55), p(0.1, 0.7)], p(0.8, 0.7)),
-  ]),
-  /** A scythe: down and left on a slant, then straight down. */
-  necromancy: glyph('necromancy-opening', lines(p(0.6, -0.9), p(-0.3, 0), p(-0.3, 0.9))),
-  /** An eye: a diamond from its left point, up and right first. */
-  divination: glyph('divination-opening', lines(p(-0.65, 0.2), p(0, -0.55), p(0.65, 0.2), p(0, 0.95), p(-0.65, 0.2))),
-  /** A wave of charm: down and right, up, down, up again. */
-  enchantment: glyph('enchantment-opening', lines(p(-0.9, -0.25), p(-0.45, 0.25), p(0, -0.25), p(0.45, 0.25), p(0.9, -0.25))),
-  /** A trick of the light: up and left on a slant, across the top, back down across the first slant. */
-  illusion: glyph('illusion-opening', lines(p(0.7, 0.8), p(-0.7, -0.8), p(0.7, -0.8), p(-0.7, 0.8))),
+  /** A flick of flame: up, curling over to the right and down. */
+  evocation: glyph('evocation-opening', smooth(p(-0.55, 0.95), p(-0.55, 0.15), p(-0.35, -0.6), p(0.15, -0.85), p(0.5, -0.45), p(0.55, 0.15), p(0.55, 0.7))),
+  /** A ward's curve: down, rounding off to the right along the ground. */
+  abjuration: glyph('abjuration-opening', smooth(p(-0.7, -0.85), p(-0.7, -0.15), p(-0.55, 0.45), p(-0.1, 0.65), p(0.3, 0.65), p(0.85, 0.65))),
+  /** A turn: right, looping back up and round underneath, then away right again. */
+  transmutation: glyph('transmutation-opening', smooth(p(-0.9, 0.2), p(-0.2, 0.2), p(0.35, 0.05), p(0.35, -0.55), p(-0.15, -0.7), p(-0.45, -0.25), p(-0.2, 0.45), p(0.3, 0.7), p(0.9, 0.7))),
+  /** A summoning arc: left, round and down, and back along the bottom to the right. */
+  conjuration: glyph('conjuration-opening', smooth(p(0.8, -0.7), p(0.2, -0.7), p(-0.4, -0.55), p(-0.65, 0), p(-0.4, 0.55), p(0.2, 0.7), p(0.8, 0.7))),
+  /** A scythe's blade: down and left, sweeping round to fall straight. */
+  necromancy: glyph('necromancy-opening', smooth(p(0.7, -0.95), p(0.25, -0.5), p(-0.15, -0.05), p(-0.3, 0.35), p(-0.3, 0.95))),
+  /** An eye: up and right from its corner, round in a loop, and out the way it began. */
+  divination: glyph('divination-opening', smooth(p(-0.8, 0.45), p(-0.45, 0.05), p(0.05, -0.45), p(0.6, -0.15), p(0.45, 0.5), p(-0.1, 0.6), p(-0.4, 0.2), p(-0.15, -0.2), p(0.3, -0.75))),
+  /** A wave of charm: down and right, then rolling up and down across. */
+  enchantment: glyph('enchantment-opening', smooth(p(-0.95, -0.55), p(-0.65, -0.25), p(-0.3, 0.2), p(0.1, 0.3), p(0.45, 0), p(0.7, -0.2), p(0.95, -0.25))),
+  /** A trick of the light: up and left, curling over the top and back down across itself. */
+  illusion: glyph('illusion-opening', smooth(p(0.7, 0.85), p(0.2, 0.3), p(-0.4, -0.3), p(-0.45, -0.8), p(0.15, -0.85), p(0.4, -0.35), p(-0.05, 0.4), p(-0.7, 0.85))),
 };
 
 export const EVOCATION_OPENING = OPENINGS.evocation;
 export const ABJURATION_OPENING = OPENINGS.abjuration;
 
 /**
- * The flame, exactly as milestone 2's Fire Bolt: start at the bottom, sweep up the left side to a
- * sharp tip, come down the right side back to the base, then flick a tongue of flame up the middle.
+ * The flame, milestone 2's Fire Bolt rounded off: start at the bottom, sweep up the left side, round
+ * the tip, come down the right side, swing round at the base, then flick a tongue of flame up the
+ * middle. The tip and the base are tight curves now, not corners, so the only corners in a sigil
+ * are where its pieces join.
  */
 export const FLAME = glyph(
   'flame',
-  spans(
-    [p(0.05, 1), p(-0.42, 0.78), p(-0.6, 0.32), p(-0.44, -0.18), p(-0.18, -0.58), p(0, -1)],
-    [p(0, -1), p(0.24, -0.52), p(0.52, -0.08), p(0.6, 0.38), p(0.4, 0.8), p(0.05, 1)],
-    [p(0.05, 1), p(-0.2, 0.72), p(-0.24, 0.36), p(-0.06, 0.02), p(0.12, -0.28)],
+  smooth(
+    p(0.05, 1),
+    p(-0.18, 0.9),
+    p(-0.42, 0.76),
+    p(-0.6, 0.32),
+    p(-0.44, -0.18),
+    p(-0.2, -0.6),
+    p(-0.11, -0.83),
+    p(-0.035, -0.955),
+    p(0.04, -0.955),
+    p(0.12, -0.83),
+    p(0.24, -0.55),
+    p(0.52, -0.08),
+    p(0.6, 0.38),
+    p(0.42, 0.78),
+    p(0.16, 0.97),
+    p(-0.07, 0.92),
+    p(-0.19, 0.72),
+    p(-0.24, 0.36),
+    p(-0.08, 0.02),
+    p(0.04, -0.17),
+    p(0.12, -0.3),
   ),
 );
 
-/** A zigzag bolt, up and to the right. */
-export const ZIGZAG = glyph('zigzag', lines(p(-0.45, 1), p(0.5, 0.55), p(-0.4, -0.05), p(0.5, -1)));
+/** A bolt of lightning as one smooth swoop: out to the right, back across, and up and right again. */
+export const ZIGZAG = glyph('zigzag', smooth(p(-0.55, 1), p(-0.15, 0.78), p(0.4, 0.4), p(0.25, -0.05), p(-0.25, -0.25), p(-0.2, -0.65), p(0.15, -0.85), p(0.55, -1)));
 
 /**
- * A starburst of eight spikes around a centre, starting and ending at an inner corner, so it can
- * wrap the top of a flame from the tongue's tip.
+ * The ball of Fireball: one loop round the top of the flame, from the tongue's tip and back to it.
+ * It starts off to the right, so the corner from the tongue stays sharp.
  */
 export const BURST = glyph(
   'burst',
   (() => {
-    // Start at an inner corner below and right of the centre, spike out to the right and go round anticlockwise on screen.
+    // A circle round the origin, starting below and a little left and turning anticlockwise on screen,
+    // between short straight stretches along its tangent.
+    const r = 0.8;
+    const a0 = (100 * Math.PI) / 180;
     const ring: Pt[] = [];
-    const n = 8;
-    for (let i = 0; i <= 2 * n; i++) {
-      const a = Math.PI / 3 - (i * Math.PI) / n;
-      const r = i % 2 ? 1 : 0.42;
+    for (let i = 0; i <= 72; i++) {
+      const a = a0 - (i / 72) * Math.PI * 2;
       ring.push(p(r * Math.cos(a), r * Math.sin(a)));
     }
-    return lines(...ring);
+    const dir = p(Math.sin(a0), -Math.cos(a0)); // the tangent when the angle decreases
+    const lead = 0.18;
+    const start = p(ring[0]!.x - dir.x * lead, ring[0]!.y - dir.y * lead);
+    const end = p(ring[0]!.x + dir.x * lead, ring[0]!.y + dir.y * lead);
+    return [...lines(start, ring[0]!).slice(0, -1), ...ring, ...lines(ring[ring.length - 1]!, end).slice(1)];
   })(),
 );
 
-/** A heater shield's outline, from its point: up the right side, across the top, down the left and back to the point. */
+/** A rounded shield, from its point: up the right side, round the top, down the left and back to the point. */
 export const SHIELD_OUTLINE = glyph(
   'shield-outline',
-  spans(
-    [p(0, 1), p(0.34, 0.36), p(0.74, -0.35), p(0.8, -1)],
-    [p(0.8, -1), p(-0.8, -1)],
-    [p(-0.8, -1), p(-0.74, -0.35), p(-0.34, 0.36), p(0, 1)],
-  ),
+  smooth(p(0, 1), p(0.22, 0.6), p(0.7, -0.05), p(0.8, -0.7), p(0.35, -0.95), p(-0.35, -0.95), p(-0.8, -0.7), p(-0.7, -0.05), p(-0.22, 0.6), p(0, 1)),
 );
 
-/** A figure of eight: two linked rings, starting where they cross. */
+/** A figure of eight: two linked rings, from where they cross, down and left into the lower ring first. */
 export const LINKS = glyph(
   'links',
   (() => {
-    // A lemniscate stood on end, from the crossing down and left into the lower ring first.
     const out: Pt[] = [];
     const n = 96;
     for (let i = 0; i <= n; i++) {
       const t = Math.PI / 2 - (i / n) * TAU;
       const d = 1 + Math.sin(t) ** 2;
-      out.push(p((-1.1 * Math.sin(t) * Math.cos(t)) / d, Math.cos(t) / d));
+      out.push(p((-1.1 * Math.sin(t) * Math.cos(t)) / d, (0.85 * Math.cos(t)) / d));
     }
-    return out;
+    // Short straight stretches in and out along the crossing's direction.
+    const dir = { x: out[1]!.x - out[0]!.x, y: out[1]!.y - out[0]!.y };
+    const len = Math.hypot(dir.x, dir.y);
+    const [ux, uy] = [dir.x / len, dir.y / len];
+    const lead = 0.15;
+    return [...lines(p(-ux * lead, -uy * lead), out[0]!).slice(0, -1), ...out, ...lines(out[n]!, p(ux * lead, uy * lead)).slice(1)];
   })(),
 );
 
-/** A straight slash up and left, then a crook that curls back in on itself. */
+/** A slash up and left that curves over into a crook and curls back in on itself. */
 export const CROOK = glyph(
   'crook',
-  spans([p(0.7, 1), p(-0.4, -0.1)], [p(-0.4, -0.1), p(-0.55, -0.55), p(-0.2, -0.95), p(0.3, -0.85), p(0.45, -0.4), p(0.15, -0.2), p(0.0, -0.45)]),
+  smooth(p(0.7, 1), p(0.1, 0.4), p(-0.4, -0.2), p(-0.5, -0.7), p(-0.05, -0.97), p(0.45, -0.75), p(0.5, -0.25), p(0.1, -0.1), p(-0.1, -0.4), p(0.1, -0.6), p(0.3, -0.6)),
 );
 
 export const GLYPHS: Glyph[] = [...Object.values(OPENINGS), FLAME, ZIGZAG, BURST, SHIELD_OUTLINE, LINKS, CROOK];
@@ -295,22 +330,22 @@ function sigil(id: string, name: string, school: School, opening: Glyph, parts: 
 
 const flame = chain(EVOCATION_OPENING, [FLAME, FLAME_SCALE]);
 
-/** Fire Bolt: the handle, then the flame. */
+/** Fire Bolt: the flick, then the flame. */
 export const FIRE_BOLT = sigil('fire-bolt', 'Fire Bolt', 'evocation', EVOCATION_OPENING, flame);
 
-/** Fireball: Fire Bolt's whole stroke, then from the tongue's tip a burst around the top of the flame. Contains Fire Bolt. */
-export const FIREBALL = sigil('fireball', 'Fireball', 'evocation', EVOCATION_OPENING, [...flame, upright(FLAME.exit, BURST, 1.95)]);
+/** Fireball: Fire Bolt's whole stroke, then from the tongue's tip one loop round the top of the flame. Contains Fire Bolt. */
+export const FIREBALL = sigil('fireball', 'Fireball', 'evocation', EVOCATION_OPENING, [...flame, upright(FLAME.exit, BURST, 1.7)]);
 
-/** Lightning Bolt: the handle, then a zigzag up and to the right. */
+/** Lightning Bolt: the flick, then a lightning swoop up and to the right. */
 export const LIGHTNING_BOLT = sigil('lightning-bolt', 'Lightning Bolt', 'evocation', EVOCATION_OPENING, chain(EVOCATION_OPENING, [ZIGZAG, 3]));
 
-/** Shield: the ground line, then a shield drawn up from its end. */
+/** Shield: the ward's curve, then a rounded shield drawn up from its end. */
 export const SHIELD = sigil('shield', 'Shield', 'abjuration', ABJURATION_OPENING, chain(ABJURATION_OPENING, [SHIELD_OUTLINE, 2.4]));
 
-/** Warding Bond: the ground line, then two linked rings, down into the lower one first. */
+/** Warding Bond: the ward's curve, then two linked rings, down into the lower one first. */
 export const WARDING_BOND = sigil('warding-bond', 'Warding Bond', 'abjuration', ABJURATION_OPENING, chain(ABJURATION_OPENING, [LINKS, 2.2]));
 
-/** Dispel Magic: the ground line, then a slash back up and left that curls into a crook. */
+/** Dispel Magic: the ward's curve, then a slash back up and left that curls into a crook. */
 export const DISPEL_MAGIC = sigil('dispel-magic', 'Dispel Magic', 'abjuration', ABJURATION_OPENING, chain(ABJURATION_OPENING, [CROOK, 2.6]));
 
 /** Every sigil in the game so far. */
