@@ -12,6 +12,9 @@ design lives in the Claude Doc "Mage progression roguelike: design"; work goes m
 
 - Write tests first for any logic. Keep README, CHANGELOG and this file accurate to the code.
 - Keep game rules in `src/core` free of drawing and DOM code so tests run them in Node.
+- Trace-scoring thresholds live only in `src/core/Tuning.ts`. Sigils are one-stroke templates in
+  `src/core/Sigils.ts`, 2 units tall inside the box from -1 to 1, y down; direction matters.
+- Effects take a random source (`Rng`) so tests can seed them.
 - Draw in logical units from `src/render/Viewport.ts`: the short side of the screen is 360 units in
   portrait or landscape, inside the safe area. Convert pointer positions with `toView`.
 - Touch first: the canvas and page block scrolling, pinch and double-tap zoom, and the long-press menu.

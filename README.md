@@ -8,8 +8,20 @@ Add to Home Screen or Install menu).
 
 ## Where it stands
 
-Milestone 1 of 8, the foundation: an installable offline web app that shows an empty night-sky stage
-with the game's name and version. There is no gameplay yet. Milestone 2 adds the tracing sandbox.
+Milestone 2 of 8, the tracing sandbox. The app opens on one sigil, Fire Bolt (a flame), shown as a
+faint guide with a start dot, arrows and a dot that runs the stroke at par speed. Trace it with a
+finger (or mouse) and the trace is scored on precision and speed:
+
+- **Backfire:** very imprecise. A red burst, a shake, negative power.
+- **Fizzle:** sloppy. A puff of smoke, no power.
+- **Clean cast:** casts as written, 0.8× to 1.2× power, with a fire bolt.
+- **Overchannel:** near-perfect and quick. A white-hot burst, shockwaves and up to 2× power.
+
+After each cast the screen shows precision, speed, power and time, and your stroke stays, coloured
+gold where it followed the sigil and orange or red where it strayed. Precision measures shape: the
+stroke is compared after centring and scaling, so where and how big you draw doesn't matter, but
+direction and stroke order do. Every scoring knob is in `src/core/Tuning.ts`. There are no enemies,
+no selection and no saving yet; milestone 3 adds selecting and shaping.
 
 ## Stack
 
@@ -31,13 +43,19 @@ npm run icons      # redraw the app icons in public/icons/
 ## Layout
 
 - `src/main.ts` starts the app and registers the service worker.
-- `src/ui/App.ts` owns the canvas: sizing for the screen's pixel density and safe area, touch input,
-  and when a waiting update reloads.
+- `src/ui/App.ts` owns the canvas: sizing for the screen's pixel density and safe area, touch input
+  (one tracing finger, coalesced points), the frame loop, and when a waiting update reloads.
+- `src/ui/Sandbox.ts` holds the sandbox's state (the stroke, the last score, effects, streak) with no DOM.
 - `src/ui/Updates.ts` holds a downloaded update until the app says the moment is calm.
 - `src/render/Viewport.ts` maps the screen to logical units (the short side is always 360).
-- `src/render/Home.ts` draws the empty stage.
+- `src/render/Sandbox.ts` lays out and draws the sandbox: guide, stroke, result text.
+- `src/render/Effects.ts` holds cast effects as plain data (particles, rings, bolts, flash, shake),
+  steps them and draws them.
 - `src/meta/Store.ts` wraps localStorage (keys prefixed `mage:`) so it never throws.
 - `src/meta/Versioned.ts` loads and migrates versioned saves; `src/meta/Profile.ts` is the only save so far.
 - `src/meta/Backup.ts` makes, reads and applies backup files of every save key (no screen uses it yet).
-- `src/core/` (from milestone 2) will hold game rules, kept free of drawing and DOM code.
-- `test/` holds the tests; `scripts/make-icons.mjs` draws the icons.
+- `src/core/` holds game rules, free of drawing and DOM code: `Trace.ts` resamples, normalizes and
+  scores a stroke against a sigil; `Sigils.ts` defines sigils as one-stroke templates; `Tuning.ts`
+  holds every scoring threshold.
+- `test/` holds the tests (`traceKit.ts` makes synthetic finger traces, `canvasStub.ts` records drawn
+  text); `scripts/make-icons.mjs` draws the icons.
