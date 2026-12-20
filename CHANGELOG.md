@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.2 (2026-12-20)
+
+Smoother sigils, after your note that Fireball was too intricate.
+
+- Fireball's eight-spike burst is now one loop round the top of the flame.
+- Every glyph is smooth curves inside, with sharp corners only where pieces join: Lightning Bolt is
+  a swoop instead of a zigzag, Shield a rounded shield, Dispel Magic's crook curves out of its slash,
+  and Warding Bond's rings and all eight school marks are curves (Evocation a flick, Abjuration a
+  ward's curve).
+- Fire Bolt's flame keeps its shape, but its tip and the turn at its base are now tight curves
+  instead of corners, so the only sharp corners in any sigil are where its pieces join.
+- A test checks that no glyph turns sharply inside.
+- Par times: Fire Bolt 1.5 s, Lightning Bolt 0.9 s, Fireball 2.1 s, Shield 1.1 s, Warding Bond
+  0.9 s, Dispel Magic 1.1 s.
+
 ## 0.3.1 (2026-12-20)
 
 A better way to pick the school, after your feel test of 0.3.0.
