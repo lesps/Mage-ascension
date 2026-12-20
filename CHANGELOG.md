@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0 (2026-12-20)
+
+Milestone 2, the tracing sandbox.
+
+- The app opens on Fire Bolt, a flame sigil drawn as a faint guide with a start dot, direction
+  arrows and a dot that runs the stroke at par speed (1.2 s).
+- Traces are scored on precision (shape after centring and scaling, with direction and stroke order
+  counting) and speed (full marks at par, none at three times par).
+- Four outcomes with their own effects: backfire, fizzle, clean cast and overchannel, with power from
+  −0.5× to 2×.
+- After each cast: precision, speed, power and time, the stroke coloured by where it strayed, and a
+  streak count for casts in a row that landed.
+- All scoring thresholds sit in `src/core/Tuning.ts`.
+- The empty home stage from 0.1.0 is gone.
+
 ## 0.1.0 (2026-12-20)
 
 Milestone 1, the foundation. No gameplay yet.

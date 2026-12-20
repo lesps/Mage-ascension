@@ -1,20 +1,26 @@
 import { Profile } from '../meta/Profile';
 import { Store } from '../meta/Store';
-import { drawHome } from '../render/Home';
-import { fitView, Insets, NO_INSETS, View } from '../render/Viewport';
+import { SANDBOX_SIGIL } from '../core/Sigils';
+import { TimedPt } from '../core/Trace';
+import { COLORS, drawSandbox } from '../render/Sandbox';
+import { fitView, Insets, NO_INSETS, toView, View } from '../render/Viewport';
+import { SandboxState } from './Sandbox';
 import { Updates } from './Updates';
 
 declare const __APP_VERSION__: string;
 
 /**
- * Owns the canvas, sizing and input. For now it draws the empty stage; screens come later.
+ * Owns the canvas, sizing, input and the frame loop. For now its one screen is the tracing sandbox.
  * Drawing happens in logical units (see Viewport): the short side of the screen is always 360.
  */
 export class App {
   private readonly ctx: CanvasRenderingContext2D;
   private view: View = fitView(1, 1);
   private readonly fingers = new Set<number>();
-  private frameAsked = false;
+  private readonly sandbox = new SandboxState(SANDBOX_SIGIL);
+  /** The finger that is tracing; other fingers are ignored until it lifts. */
+  private tracer: number | null = null;
+  private lastFrame = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -32,17 +38,36 @@ export class App {
     this.resize();
 
     const c = this.canvas;
+    const at = (e: PointerEvent): TimedPt => ({ ...toView(this.view, e.clientX, e.clientY), t: e.timeStamp });
     c.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       c.setPointerCapture(e.pointerId);
       this.fingers.add(e.pointerId);
+      if (this.tracer === null) {
+        this.tracer = e.pointerId;
+        this.sandbox.down(at(e));
+      }
     });
-    const lift = (e: PointerEvent) => {
+    c.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.tracer) return;
+      // A phone reports more points than it fires events for; take them all for a smooth stroke.
+      const all = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+      for (const p of all.length ? all : [e]) this.sandbox.move(at(p));
+    });
+    const lift = (e: PointerEvent, scored: boolean) => {
       this.fingers.delete(e.pointerId);
+      if (e.pointerId === this.tracer) {
+        this.tracer = null;
+        if (scored) {
+          this.sandbox.move(at(e));
+          const s = this.sandbox.release(this.sandbox.stroke, Math.random, performance.now());
+          if (s && s.outcome !== 'fizzle') navigator.vibrate?.(s.outcome === 'backfire' ? [30, 40, 60] : 20);
+        } else this.sandbox.cancel();
+      }
       this.calmUpdate();
     };
-    c.addEventListener('pointerup', lift);
-    c.addEventListener('pointercancel', lift);
+    c.addEventListener('pointerup', (e) => lift(e, true));
+    c.addEventListener('pointercancel', (e) => lift(e, false));
     // Touch first: no long-press menu, no double-tap or pinch zoom (Safari ignores user-scalable=no).
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     for (const type of ['gesturestart', 'gesturechange', 'dblclick'])
@@ -68,26 +93,30 @@ export class App {
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     this.view = fitView(w, h, this.safeArea());
-    this.redraw();
+    this.sandbox.view = this.view;
+    if (!this.lastFrame) {
+      this.lastFrame = performance.now();
+      requestAnimationFrame((t) => this.frame(t));
+    }
   }
 
-  private redraw(): void {
-    if (this.frameAsked) return;
-    this.frameAsked = true;
-    requestAnimationFrame(() => {
-      this.frameAsked = false;
-      this.render();
-    });
+  /** Runs every frame: the guide's pace dot and cast effects are always moving. The browser pauses it when hidden. */
+  private frame(now: number): void {
+    const dt = Math.min(0.05, Math.max(0, (now - this.lastFrame) / 1000));
+    this.lastFrame = now;
+    this.sandbox.step(dt, Math.random);
+    this.render(now);
+    requestAnimationFrame((t) => this.frame(t));
   }
 
-  private render(): void {
+  private render(now: number): void {
     const { ctx, view: v } = this;
     const dpr = this.canvas.width / Math.max(1, innerWidth);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#14102a';
+    ctx.fillStyle = COLORS.sky;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.x, dpr * v.y);
-    drawHome(ctx, v, __APP_VERSION__);
+    drawSandbox(ctx, v, this.sandbox, now, __APP_VERSION__);
   }
 
   private insetProbe: HTMLElement | null = null;
