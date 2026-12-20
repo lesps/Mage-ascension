@@ -1,0 +1,210 @@
+import { describe, it, expect } from 'vitest';
+import * as fc from 'fast-check';
+import { drawPractice, FRAME, headline, practiceLayout, toGuide } from '../src/render/Practice';
+import { fitView, View } from '../src/render/Viewport';
+import { FIRE_BOLT, FIREBALL, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
+import { resample, TimedPt } from '../src/core/Trace';
+import { PracticeState } from '../src/ui/Practice';
+import { stubCanvas, textEdges, fontSize } from './canvasStub';
+import { seeded } from './seeded';
+import { RUNS } from './props';
+
+const SCREENS = [
+  [375, 667],
+  [390, 844],
+  [430, 932],
+  [844, 390],
+  [1440, 900],
+] as const;
+const size = fc.integer({ min: 300, max: 3000 });
+
+/** Draws `sigil` over its guide, point by point as a finger would, with an optional sideways drift. */
+function trace(st: PracticeState, sigil: Sigil, seconds = sigil.parSeconds, drift = 0): TimedPt[] {
+  const L = practiceLayout(st.view);
+  const pts = resample(sigil.points, 150).map((p, i) => {
+    const q = toGuide(L, p);
+    return { x: q.x + drift * Math.sin(i / 9), y: q.y + drift * Math.cos(i / 7), t: 1000 + (i / 149) * seconds * 1000 };
+  });
+  st.down(pts[0]!);
+  for (const p of pts.slice(1)) st.move(p);
+  return pts;
+}
+
+function line(st: PracticeState, from: { x: number; y: number }, to: { x: number; y: number }): void {
+  st.down({ ...from, t: 0 });
+  for (let i = 1; i <= 20; i++) st.move({ x: from.x + ((to.x - from.x) * i) / 20, y: from.y + ((to.y - from.y) * i) / 20, t: i * 10 });
+}
+
+function circle(st: PracticeState, c: { x: number; y: number }, r: number): void {
+  st.down({ x: c.x + r, y: c.y, t: 0 });
+  for (let i = 1; i <= 40; i++) st.move({ x: c.x + r * Math.cos((i / 40) * 2 * Math.PI), y: c.y + r * Math.sin((i / 40) * 2 * Math.PI), t: i * 10 });
+}
+
+function state(view: View = fitView(390, 844)): PracticeState {
+  const st = new PracticeState();
+  st.resize(view);
+  return st;
+}
+
+describe('practice layout', () => {
+  it('fits every sigil’s guide on screen, below the text, at a size you can draw', () => {
+    fc.assert(
+      fc.property(size, size, (w, h) => {
+        const v = fitView(w, h);
+        const L = practiceLayout(v);
+        for (const p of [
+          { x: FRAME.minX, y: FRAME.minY },
+          { x: FRAME.maxX, y: FRAME.maxY },
+        ]) {
+          const q = toGuide(L, p);
+          expect(q.x).toBeGreaterThanOrEqual(-0.001);
+          expect(q.x).toBeLessThanOrEqual(v.width + 0.001);
+          expect(q.y).toBeGreaterThan(L.detailY + 8);
+          expect(q.y).toBeLessThanOrEqual(v.height - 20);
+        }
+        // Fire Bolt's flame (6 frame units tall) never shows bigger than in milestone 2, and never tiny (landscape is the tightest).
+        expect(L.unit * 6).toBeLessThanOrEqual(380.001);
+        expect(L.unit * 6).toBeGreaterThan(120);
+        expect(L.field.width).toBeGreaterThan(200);
+      }),
+      { numRuns: RUNS },
+    );
+  });
+
+  it('shows Fire Bolt’s flame close to milestone 2’s size on a tall phone', () => {
+    expect(practiceLayout(fitView(390, 844)).unit * 6).toBeGreaterThan(330);
+  });
+});
+
+describe('casting in the practice yard', () => {
+  it('holds a spell traced cleanly, then casts it when its shape lands', () => {
+    const st = state();
+    trace(st, FIRE_BOLT);
+    expect(st.release(seeded(1), 0)).toBe('overchannel');
+    expect(st.phase).toBe('shape');
+    expect(st.held?.spell.name).toBe('Fire Bolt');
+    expect(headline(st).detail).toMatch(/line/);
+    const d = st.yard.dummies[3]!;
+    line(st, { x: d.x, y: d.y + 140 }, { x: d.x, y: d.y + 60 });
+    expect(st.release(seeded(1), 100)).toBe('cast');
+    expect(st.phase).toBe('select');
+    for (let i = 0; i < 60; i++) st.step(1 / 60, seeded(i));
+    expect(d.total).toBeGreaterThan(0);
+    expect(st.fx.floaters.length).toBeGreaterThan(0);
+  });
+
+  it('picks Fireball over Fire Bolt when you carry on into the burst, and bursts it in a circle', () => {
+    const st = state();
+    trace(st, FIREBALL);
+    st.release(seeded(1), 0);
+    expect(st.held?.spell.name).toBe('Fireball');
+    const [a, b] = [st.yard.dummies[3]!, st.yard.dummies[4]!];
+    circle(st, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, 70);
+    expect(st.release(seeded(2), 100)).toBe('cast');
+    expect(a.total).toBeGreaterThan(0);
+    expect(b.total).toBe(a.total);
+  });
+
+  it('asks again when the shape is the wrong one, and keeps the spell', () => {
+    const st = state();
+    trace(st, SHIELD);
+    st.release(seeded(1), 0);
+    line(st, { x: 50, y: 300 }, { x: 250, y: 300 });
+    expect(st.release(seeded(1), 100)).toBeNull();
+    expect(st.phase).toBe('shape');
+    expect(headline(st).title).toBe('Shield needs a circle');
+  });
+
+  it('lets a held spell go on a tap', () => {
+    const st = state();
+    trace(st, SHIELD);
+    st.release(seeded(1), 0);
+    st.down({ x: 100, y: 100, t: 0 });
+    expect(st.release(seeded(1), 100)).toBe('let-go');
+    expect(st.phase).toBe('select');
+    expect(st.held).toBeNull();
+  });
+
+  it('ends a sloppy trace there, without asking for a shape', () => {
+    const st = state();
+    trace(st, FIRE_BOLT, FIRE_BOLT.parSeconds, 30);
+    const r = st.release(seeded(1), 0);
+    expect(['fizzle', 'backfire']).toContain(r);
+    expect(st.phase).toBe('select');
+    expect(st.streak).toBe(0);
+  });
+
+  it('recognises every spell traced over its guide', () => {
+    for (const s of SIGILS) {
+      const st = state();
+      trace(st, s);
+      st.release(seeded(1), 0);
+      expect(st.held?.spell.sigil, s.id).toBe(s);
+    }
+  });
+
+  it('narrows the names at the top as the stroke grows', () => {
+    const st = state();
+    const L = practiceLayout(st.view);
+    const pts = resample(SHIELD.points, 150).map((p, i) => ({ ...toGuide(L, p), t: i * 10 }));
+    st.down(pts[0]!);
+    for (const p of pts.slice(1, 60)) st.move(p);
+    expect(headline(st).title).toBe('Shield');
+  });
+
+  it('ignores a tap with nothing held', () => {
+    const st = state();
+    st.down({ x: 5, y: 5, t: 0 });
+    expect(st.release(seeded(1), 0)).toBeNull();
+    expect(st.tries).toBe(0);
+  });
+});
+
+describe('drawing the practice yard', () => {
+  for (const [w, h] of SCREENS) {
+    it(`fits every line of text on a ${w}x${h} screen, idle, mid-stroke, holding a spell and after a cast`, () => {
+      const v = fitView(w, h);
+      const states: PracticeState[] = [];
+      const idle = state(v);
+      idle.idle = 5;
+      states.push(idle);
+      const mid = state(v);
+      const L = practiceLayout(v);
+      const pts = resample(FIREBALL.points, 150).map((p, i) => ({ ...toGuide(L, p), t: i * 10 }));
+      mid.down(pts[0]!);
+      for (const p of pts.slice(1, 70)) mid.move(p);
+      states.push(mid);
+      const holding = state(v);
+      trace(holding, WARDING_BOND_OR(SIGILS));
+      holding.release(seeded(1), 0);
+      states.push(holding);
+      const after = state(v);
+      trace(after, FIRE_BOLT);
+      after.release(seeded(1), 0);
+      const d = after.yard.dummies[1]!;
+      line(after, { x: d.x, y: d.y + 120 }, { x: d.x, y: d.y + 40 });
+      after.release(seeded(1), 0);
+      for (let i = 0; i < 30; i++) after.step(1 / 60, seeded(i));
+      states.push(after);
+      for (const st of states) {
+        const { ctx, texts } = stubCanvas();
+        drawPractice(ctx, v, st, 1200, '0.3.0');
+        expect(texts.length).toBeGreaterThan(1);
+        for (const t of texts) {
+          const [l, r] = textEdges(t);
+          expect(l, t.text).toBeGreaterThanOrEqual(0);
+          expect(r, t.text).toBeLessThanOrEqual(v.width);
+          expect(t.y).toBeGreaterThan(0);
+          expect(t.y).toBeLessThan(v.height);
+          expect(fontSize(t.font)).toBeGreaterThanOrEqual(11);
+        }
+        expect(texts.some((t) => t.text.includes('0.3.0'))).toBe(true);
+      }
+    });
+  }
+});
+
+/** The longest-named abjuration spell, for text-fitting. */
+function WARDING_BOND_OR(all: Sigil[]): Sigil {
+  return all.find((s) => s.id === 'warding-bond')!;
+}

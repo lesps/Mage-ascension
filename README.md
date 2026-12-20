@@ -8,20 +8,28 @@ Add to Home Screen or Install menu).
 
 ## Where it stands
 
-Milestone 2 of 8, the tracing sandbox. The app opens on one sigil, Fire Bolt (a flame), shown as a
-faint guide with a start dot, arrows and a dot that runs the stroke at par speed. Trace it with a
-finger (or mouse) and the trace is scored on precision and speed:
+Milestone 3 of 8, selecting and shaping. The app opens on a practice yard with five training
+dummies and six spells in two schools:
 
-- **Backfire:** very imprecise. A red burst, a shake, negative power.
-- **Fizzle:** sloppy. A puff of smoke, no power.
-- **Clean cast:** casts as written, 0.8× to 1.2× power, with a fire bolt.
-- **Overchannel:** near-perfect and quick. A white-hot burst, shockwaves and up to 2× power.
+- **Evocation** (orange) opens with a short stroke straight up: Fire Bolt (a flame), Lightning
+  Bolt (a zigzag) and Fireball (the flame, then a starburst round its top).
+- **Abjuration** (blue) opens with a short stroke to the right: Shield (a shield's outline),
+  Warding Bond (a figure of eight) and Dispel Magic (a slash and a curl).
 
-After each cast the screen shows precision, speed, power and time, and your stroke stays, coloured
-gold where it followed the sigil and orange or red where it strayed. Precision measures shape: the
-stroke is compared after centring and scaling, so where and how big you draw doesn't matter, but
-direction and stroke order do. Every scoring knob is in `src/core/Tuning.ts`. There are no enemies,
-no selection and no saving yet; milestone 3 adds selecting and shaping.
+A cast has two strokes. First draw the sigil from the dot. The opening picks the school, and as you
+go on, faint branches show only the spells that still fit, with their names, until one remains.
+Lifting scores the stroke as in milestone 2 (backfire, fizzle, clean cast or overchannel). Fire
+Bolt sits inside Fireball: lift after the flame for Fire Bolt, or carry on into the burst for
+Fireball. A spell that casts is then held, and the second stroke places it: a line for Fire Bolt
+(first dummy hit), Lightning Bolt (every dummy along it) and Warding Bond (from one dummy to
+another, which then share damage), or a circle for Fireball (everything inside), Shield (a ward
+that soaks damage) and Dispel Magic (ends wards and bonds). A tap lets a held spell go. Damage
+rolls the SRD dice (1d10, 8d6) times the trace's power, and the dummies show numbers, flinch,
+burn and crackle. When idle, a dot traces each sigil in turn at its par speed.
+
+Sigils follow the grammar in the sigil compression design: each is a school opening plus a chain of
+glyphs joined at sharp corners, so a later milestone can swap a mastered glyph for a short seal.
+There are no enemies, mana or saving yet; milestone 4 adds the first fight.
 
 ## Stack
 
@@ -45,17 +53,27 @@ npm run icons      # redraw the app icons in public/icons/
 - `src/main.ts` starts the app and registers the service worker.
 - `src/ui/App.ts` owns the canvas: sizing for the screen's pixel density and safe area, touch input
   (one tracing finger, coalesced points), the frame loop, and when a waiting update reloads.
-- `src/ui/Sandbox.ts` holds the sandbox's state (the stroke, the last score, effects, streak) with no DOM.
+- `src/ui/Practice.ts` holds the practice yard's state with no DOM: the two-step cast (trace, then
+  shape), the held spell, the last score, effects, the yard and the streak.
 - `src/ui/Updates.ts` holds a downloaded update until the app says the moment is calm.
 - `src/render/Viewport.ts` maps the screen to logical units (the short side is always 360).
-- `src/render/Sandbox.ts` lays out and draws the sandbox: guide, stroke, result text.
-- `src/render/Effects.ts` holds cast effects as plain data (particles, rings, bolts, flash, shake),
-  steps them and draws them.
+- `src/render/Practice.ts` lays out and draws the yard: dummies, the school openings, the branches
+  that narrow as you draw, the idle demo, your strokes and the text.
+- `src/render/Effects.ts` holds cast effects as plain data (particles, rings, bolts, lightning arcs,
+  floating numbers, flash, shake), steps them and draws them.
 - `src/meta/Store.ts` wraps localStorage (keys prefixed `mage:`) so it never throws.
 - `src/meta/Versioned.ts` loads and migrates versioned saves; `src/meta/Profile.ts` is the only save so far.
 - `src/meta/Backup.ts` makes, reads and applies backup files of every save key (no screen uses it yet).
-- `src/core/` holds game rules, free of drawing and DOM code: `Trace.ts` resamples, normalizes and
-  scores a stroke against a sigil; `Sigils.ts` defines sigils as one-stroke templates; `Tuning.ts`
-  holds every scoring threshold.
+- `src/core/` holds game rules, free of drawing and DOM code:
+  - `Trace.ts` resamples and normalizes a stroke, matches its shape against a template
+    (`matchShape`) and scores the spell from that (`scoreSpell`: speed, outcome, power).
+  - `Sigils.ts` defines glyphs (one stroke each in its own box from -1 to 1) and builds each
+    spell's sigil from its school's opening plus a chain of glyphs, laid out in one shared frame.
+  - `Select.ts` builds the selection tree from the glyph chains and narrows the known sigils as a
+    stroke grows (`Selector`).
+  - `Shape.ts` reads the second stroke as a line, a circle or a scribble.
+  - `Spells.ts` gives each sigil its spell: SRD name and level, the shape it takes and its effect.
+  - `Yard.ts` is the practice yard's rules: dummies, damage, wards, bonds, dispelling, bolts in flight.
+  - `Tuning.ts` holds every scoring, selection and shape threshold.
 - `test/` holds the tests (`traceKit.ts` makes synthetic finger traces, `canvasStub.ts` records drawn
-  text); `scripts/make-icons.mjs` draws the icons.
+  text, `seeded.ts` is a seeded random source); `scripts/make-icons.mjs` draws the icons.

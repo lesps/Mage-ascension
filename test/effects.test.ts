@@ -1,20 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
-import { emptyFx, spawnCast, stepFx, Fx } from '../src/render/Effects';
+import { emptyFx, fxAlive, spawnBeam, spawnBlast, spawnBolt, spawnCast, spawnCircle, spawnEmber, spawnFloater, spawnHit, spawnLink, stepFx, Fx } from '../src/render/Effects';
+import { seeded } from './seeded';
 import { OUTCOMES, Outcome } from '../src/core/Trace';
 import { RUNS } from './props';
-
-/** A small seeded random source so effects tests repeat. */
-function seeded(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function cast(outcome: Outcome, seed = 1): Fx {
   const fx = emptyFx();
@@ -31,11 +20,37 @@ describe('cast effects', () => {
     expect(over!.flash).not.toBeNull();
   });
 
-  it('launches a bolt only when the spell casts', () => {
-    expect(cast('clean').bolts).toHaveLength(1);
-    expect(cast('overchannel').bolts).toHaveLength(1);
-    expect(cast('fizzle').bolts).toHaveLength(0);
-    expect(cast('backfire').bolts).toHaveLength(0);
+  it('launches nothing from the trace itself: the spell goes off where its shape puts it', () => {
+    for (const o of OUTCOMES) expect(cast(o).bolts).toHaveLength(0);
+  });
+
+  it('flies a bolt to its target and bursts there when it hit', () => {
+    const fx = emptyFx();
+    const rng = seeded(4);
+    spawnBolt(fx, { x: 100, y: 500 }, { x: 100, y: 200 }, 0.3, true, 1);
+    for (let t = 0; t < 0.29; t += 0.01) stepFx(fx, 0.01, rng);
+    expect(fx.bolts[0]!.y).toBeLessThan(220);
+    const before = fx.particles.length;
+    stepFx(fx, 0.05, rng);
+    expect(fx.bolts).toHaveLength(0);
+    expect(fx.particles.length).toBeGreaterThan(before);
+  });
+
+  it('lets every spell effect and floating number die away', () => {
+    const fx = emptyFx();
+    const rng = seeded(5);
+    const c = { x: 180, y: 300 };
+    spawnBolt(fx, c, { x: 180, y: 100 }, 0.2, true, 2);
+    spawnBeam(fx, c, { x: 300, y: 50 }, 1, rng);
+    spawnBlast(fx, c, 80, 1.5, rng);
+    spawnCircle(fx, c, 60, 'ward', rng);
+    spawnCircle(fx, c, 60, 'dispel', rng);
+    spawnLink(fx, c, { x: 250, y: 300 }, rng);
+    spawnHit(fx, c, 'fire', rng);
+    spawnEmber(fx, c, rng);
+    spawnFloater(fx, c, '−12', '#fff');
+    for (let t = 0; t < 5; t += 1 / 60) stepFx(fx, 1 / 60, rng);
+    expect(fxAlive(fx)).toBe(false);
   });
 
   it('shakes the screen and flashes red on a backfire', () => {

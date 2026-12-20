@@ -12,8 +12,13 @@ design lives in the Claude Doc "Mage progression roguelike: design"; work goes m
 
 - Write tests first for any logic. Keep README, CHANGELOG and this file accurate to the code.
 - Keep game rules in `src/core` free of drawing and DOM code so tests run them in Node.
-- Trace-scoring thresholds live only in `src/core/Tuning.ts`. Sigils are one-stroke templates in
-  `src/core/Sigils.ts`, 2 units tall inside the box from -1 to 1, y down; direction matters.
+- Trace-scoring, selection and shape thresholds live only in `src/core/Tuning.ts`.
+- Sigils follow the grammar in the design doc "Mage Ascension: sigil grammar and compression": a spell
+  is its school's opening plus a chain of glyphs. Each glyph is one stroke in its own box from -1 to 1
+  (y down, direction matters) with its entry and exit directions. Every join turns 60 degrees or more,
+  and branches out of one node of the selection tree must differ within their first third (tests check
+  both). A spell that contains another starts with its chain (Fireball starts with Fire Bolt).
+- Keep each point's timestamp (`TimedPt`) through selection and scoring.
 - Effects take a random source (`Rng`) so tests can seed them.
 - Draw in logical units from `src/render/Viewport.ts`: the short side of the screen is 360 units in
   portrait or landscape, inside the safe area. Convert pointer positions with `toView`.
