@@ -43,7 +43,7 @@ describe('picking a spell by drawing it', () => {
     }
   });
 
-  it('keeps recognising them through a careful finger’s drift, at other sizes and places', { timeout: 120_000 }, () => {
+  it('keeps recognising them through a careful finger’s drift, at other sizes and places', { timeout: Math.max(120_000, RUNS * 60) }, () => {
     fc.assert(
       fc.property(
         fc.constantFrom(...SIGILS),
@@ -97,7 +97,7 @@ describe('picking a spell by drawing it', () => {
     expect(sel.resolve(tap)).toBeNull();
   });
 
-  it('never runs out of candidates, even on a scribble, and resets for the next stroke', { timeout: 120_000 }, () => {
+  it('never runs out of candidates, even on a scribble, and resets for the next stroke', { timeout: Math.max(120_000, RUNS * 60) }, () => {
     fc.assert(
       fc.property(fc.array(fc.record({ x: fc.integer({ min: 0, max: 360 }), y: fc.integer({ min: 0, max: 640 }) }), { minLength: 5, maxLength: 60 }), (pts) => {
         const sel = new Selector(SIGILS, UNIT);
