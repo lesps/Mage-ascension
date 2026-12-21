@@ -20,6 +20,9 @@ export class App {
   /** The finger that is tracing; other fingers are ignored until it lifts. */
   private tracer: number | null = null;
   private lastFrame = 0;
+  /** Sound for the tick at each join; made on the first touch, since browsers only allow sound after one. */
+  private audio: AudioContext | null = null;
+  private heardTicks = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -42,6 +45,7 @@ export class App {
       e.preventDefault();
       c.setPointerCapture(e.pointerId);
       this.fingers.add(e.pointerId);
+      this.wakeAudio();
       if (this.tracer === null) {
         this.tracer = e.pointerId;
         this.practice.down(at(e));
@@ -52,6 +56,8 @@ export class App {
       // A phone reports more points than it fires events for; take them all for a smooth stroke.
       const all = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
       for (const p of all.length ? all : [e]) this.practice.move(at(p));
+      if (this.practice.ticks > this.heardTicks) this.tick();
+      this.heardTicks = this.practice.ticks;
     });
     const lift = (e: PointerEvent, scored: boolean) => {
       this.fingers.delete(e.pointerId);
@@ -77,6 +83,30 @@ export class App {
       if (document.visibilityState === 'hidden') this.updates.applyNow();
     });
     this.updates.listen(() => this.calmUpdate());
+  }
+
+  private wakeAudio(): void {
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!this.audio && Ctx) this.audio = new Ctx();
+    if (this.audio?.state === 'suspended') void this.audio.resume();
+  }
+
+  /** A short, soft tick as the stroke passes a join on the guide, so the rhythm of a sigil can be heard. iPhones can't vibrate from a web page; Android does both. */
+  private tick(): void {
+    navigator.vibrate?.(8);
+    const a = this.audio;
+    if (!a) return;
+    const t = a.currentTime;
+    const osc = a.createOscillator();
+    const gain = a.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1320, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.12, t + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    osc.connect(gain).connect(a.destination);
+    osc.start(t);
+    osc.stop(t + 0.08);
   }
 
   /** A waiting update reloads only when no finger is on the screen. Later: never mid-fight. */
