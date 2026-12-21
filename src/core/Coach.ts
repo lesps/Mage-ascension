@@ -11,7 +11,7 @@ import { TUNING, Tuning } from './Tuning';
 
 const GLYPH_NAMES: Record<string, string> = {
   flame: 'Flame',
-  zigzag: 'Swoop',
+  zigzag: 'Bolt',
   burst: 'Loop',
   'shield-outline': 'Shield',
   links: 'Rings',

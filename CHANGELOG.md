@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.4 (2026-12-21)
+
+Easier choosing between spells in a school, from the interface review you asked for (you picked all
+seven changes).
+
+- Once the school is clear, the screen shows only the path the spells still in the running share,
+  then each choice as a short labelled stub where it splits off, not every spell's whole shape. A
+  spell's whole guide shows once it's the only one left.
+- After the flame, a ring marks "Lift: Fire Bolt" and a stub marks the loop for Fireball, and the
+  headline says "Flame: lift for Fire Bolt, or go on for Fireball".
+- No more flicker: while spells share a path the screen follows the shortest one (Fire Bolt during
+  the flame) and only moves on as spells drop out, never back.
+- Pause at a join for a third of a second and the choices float above your finger, like the school
+  marks do. The pause counts towards your time.
+- Lightning Bolt is redrawn: after the mark it runs out to the right under the flame's base, then up
+  beside it, so it never crosses the flame or Fireball's loop. It also splits from the flame almost
+  at once.
+- Stopping partway round Fireball's loop now casts the Fire Bolt you finished, at 80% power, instead
+  of backfiring.
+- Fireball still starts out as Fire Bolt. New tests: branches out of one join don't cross in their
+  first half, no join has more than four choices, and the first glyph after a school's mark names
+  the element (one fire glyph for fire spells).
+
 ## 0.3.3 (2026-12-21)
 
 Better guidance while you learn a sigil, after your note that the tutorial should guide early

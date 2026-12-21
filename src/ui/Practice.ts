@@ -1,9 +1,9 @@
 import { coach, Coaching, follow, Following, joinFractions } from '../core/Coach';
 import { readShape } from '../core/Shape';
-import { Selector } from '../core/Select';
+import { Branch, selectionTree, Selector, Shared, sharedPath, TreeNode } from '../core/Select';
 import { School, Sigil, SIGILS } from '../core/Sigils';
 import { Spell, spellOf } from '../core/Spells';
-import { pathLength, TimedPt, TraceScore } from '../core/Trace';
+import { pathLength, Pt, TimedPt, TraceScore } from '../core/Trace';
 import { TUNING } from '../core/Tuning';
 import { YardEvent, Yard } from '../core/Yard';
 import {
@@ -79,8 +79,14 @@ export class PracticeState {
   reminding = false;
   /** The spell being learned: the walkthrough shows it when idle. The last one tried, or the next one on a tap. */
   focusIndex = 0;
-  /** Once the school is clear: the sigil the stroke is following, how far along it is and how far it has drifted. */
+  /** Once the school is clear: the path the spells still in the running share (see `sharedPath`). */
+  shared: Shared | null = null;
+  /** The sigil the stroke is following (the shared path), how far along it is and how far it has drifted. */
   following: (Following & { sigil: Sigil }) | null = null;
+  /** Whether the finger has paused at a join long enough to float the choices that come next. */
+  choosing = false;
+  private anchor: Pt | null = null;
+  private readonly tree: TreeNode;
   /** The live drift when each point of the stroke was drawn, for colouring it as it goes. */
   drifts: number[] = [];
   /** Joins passed on the guide while it was followed closely; each one ticks. Counts up for the whole session. */
@@ -89,6 +95,7 @@ export class PracticeState {
   private followedAt = 0;
 
   constructor(readonly known: Sigil[] = SIGILS) {
+    this.tree = selectionTree(known);
     this.selector = new Selector(known, practiceLayout(this.view).unit);
     this.resize(this.view);
   }
@@ -104,6 +111,27 @@ export class PracticeState {
     return this.known[this.focusIndex % this.known.length]!;
   }
 
+  /** True once the stroke has reached the end of the shared path and a choice comes next. */
+  get atFork(): boolean {
+    return !!this.following && !!this.shared?.node.branches.length && this.following.at >= TUNING.coach.forkAt;
+  }
+
+  /**
+   * What can come next from the end of the shared path: lifting there (when a spell ends there) and
+   * each branch, labelled with the spells still in the running it leads to.
+   */
+  get choices(): { label: string; branch: Branch | null }[] {
+    const sh = this.shared;
+    if (!sh) return [];
+    const alive = this.selector.alive;
+    const out: { label: string; branch: Branch | null }[] = [];
+    const branches = sh.node.branches.filter((b) => b.node.sigils.some((s) => alive.includes(s)));
+    if (!branches.length) return out;
+    if (sh.ends) out.push({ label: `Lift: ${sh.ends.name}`, branch: null });
+    for (const b of branches) out.push({ label: b.node.sigils.filter((s) => alive.includes(s)).map((s) => s.name).join(' · '), branch: b });
+    return out;
+  }
+
   /** The schools the known sigils belong to, in order: what the reminder shows. */
   get schools(): School[] {
     return [...new Set(this.known.map((s) => s.school))];
@@ -116,6 +144,9 @@ export class PracticeState {
     this.still = 0;
     this.reminding = false;
     this.following = null;
+    this.shared = null;
+    this.choosing = false;
+    this.anchor = p;
     this.drifts = [0];
     this.passed = 0;
     this.followedAt = 0;
@@ -133,6 +164,11 @@ export class PracticeState {
     const q = this.stroke[this.stroke.length - 1];
     if (q && Math.hypot(p.x - q.x, p.y - q.y) < 0.5) return;
     this.stroke.push(p);
+    if (!this.anchor || Math.hypot(p.x - this.anchor.x, p.y - this.anchor.y) >= TUNING.select.stillRadius) {
+      this.anchor = p;
+      this.still = 0;
+      this.choosing = false;
+    }
     if (this.phase === 'select') {
       this.selector.feed(this.stroke);
       this.followStroke();
@@ -140,29 +176,45 @@ export class PracticeState {
     this.drifts.push(this.following?.drift ?? 0);
   }
 
-  /** Once only one school is left, follows the best-fitting sigil so the screen can show where you are and where you drifted. */
+  /**
+   * Once only one school is left, follows the path the spells still in the running share, so the
+   * screen can show where you are and where you drifted. The path only changes as spells drop out,
+   * and only ever to a longer one, so it never flips back and forth.
+   */
   private followStroke(): void {
-    const alive = this.selector.alive;
-    if (new Set(alive.map((s) => s.school)).size !== 1) return;
+    const sh = sharedPath(this.tree, this.selector.alive);
+    if (!sh) return;
     const drawn = pathLength(this.stroke);
-    if (drawn - this.followedAt < TUNING.select.step) return;
+    if (sh === this.shared || sh.sigil === this.shared?.sigil) {
+      if (drawn - this.followedAt < TUNING.select.step) return;
+    }
+    this.shared = sh;
     this.followedAt = drawn;
-    const err = (s: Sigil) => this.selector.errors.get(s.id) ?? Infinity;
-    const sigil = this.selector.locked ?? alive.reduce((a, b) => (err(b) < err(a) ? b : a));
-    const f = follow(this.stroke, sigil, this.selector.unit);
-    this.following = f && { ...f, sigil };
-    if (!f) return;
-    const joins = joinFractions(sigil);
-    while (this.passed < joins.length && f.at >= joins[this.passed]!) {
+    const f = follow(this.stroke, sh.sigil, this.selector.unit);
+    if (!f) {
+      this.following = null;
+      return;
+    }
+    // At a fork the stroke heads off down a branch the shared path doesn't have yet: that's choosing, not drifting.
+    this.following = { ...f, drift: this.atForkFor(sh, f.at) ? 0 : f.drift, sigil: sh.sigil };
+    const joins = [...joinFractions(sh.sigil), ...(sh.node.branches.length ? [1] : [])];
+    const done = joins.filter((j) => f.at >= j - TUNING.coach.joinSlack).length;
+    while (this.passed < done) {
       this.passed++;
       if (f.drift < TUNING.coach.driftOff) this.ticks++;
     }
+  }
+
+  private atForkFor(sh: Shared, at: number): boolean {
+    return sh.node.branches.length > 0 && at >= TUNING.coach.forkAt;
   }
 
   cancel(): void {
     this.stroke = [];
     this.drifts = [];
     this.following = null;
+    this.shared = null;
+    this.choosing = false;
     this.drawing = false;
     this.reminding = false;
     this.selector.reset();
@@ -189,10 +241,10 @@ export class PracticeState {
       this.stroke = [];
       return null;
     }
-    const { sigil, score } = picked;
+    const { sigil, score, unfinished } = picked;
     const spell = spellOf(sigil);
-    const c = coach(sigil, stroke, score);
-    this.last = { ...picked, coach: c };
+    const c = coach(sigil, picked.stroke, score);
+    this.last = { sigil, score, coach: c };
     this.focusIndex = this.known.indexOf(sigil);
     this.lastAt = now;
     this.traceShown = true;
@@ -210,7 +262,8 @@ export class PracticeState {
     }
     this.held = { spell, score };
     this.phase = 'shape';
-    this.message = { title: `${spell.name} · ${OUTCOME_WORDS[score.outcome]}`, detail: spell.prompt, color: OUTCOME_COLORS[score.outcome] };
+    const title = unfinished ? `${spell.name} · ${unfinished.name} unfinished` : `${spell.name} · ${OUTCOME_WORDS[score.outcome]}`;
+    this.message = { title, detail: spell.prompt, color: OUTCOME_COLORS[score.outcome] };
     return score.outcome;
   }
 
@@ -250,9 +303,12 @@ export class PracticeState {
 
   step(dt: number, rng: Rng): void {
     this.idle += dt;
-    if (this.drawing && this.stroke.length === 1) {
+    if (this.drawing) {
       this.still += dt;
-      if (this.phase === 'select' && this.still >= TUNING.select.remindAfter) this.reminding = true;
+      if (this.phase === 'select' && this.still >= TUNING.select.remindAfter) {
+        if (this.stroke.length === 1) this.reminding = true;
+        else if (this.atFork && this.selector.alive.length > 1) this.choosing = true;
+      }
     }
     this.yard.step(dt);
     for (const e of this.yard.events.splice(0)) this.show(e, rng);

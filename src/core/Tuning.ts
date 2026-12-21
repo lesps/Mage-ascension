@@ -50,6 +50,10 @@ export const TUNING = {
     stillRadius: 10,
     /** ...and after this many seconds of holding still, the school marks float up as a reminder. */
     remindAfter: 0.35,
+    /** Lifting partway through a piece casts the spell finished at the last join, at this share of its power. */
+    unfinishedPower: 0.8,
+    /** The stroke counts as having gone on past a finished spell once it is this much longer than that spell's part of it. */
+    goneOnBy: 1.08,
   },
   /** Coaching while a sigil is learned (see Coach.ts). */
   coach: {
@@ -62,6 +66,10 @@ export const TUNING = {
     /** Live drift (normalized distance) at which the stroke turns from gold to orange, and from orange to red. */
     driftNear: 0.12,
     driftOff: 0.25,
+    /** How far along the shared path (0 to 1) counts as having reached its end, where the next choice is. */
+    forkAt: 0.9,
+    /** A join counts as passed this little short of it, since a fit's reach can stop just shy of the end. */
+    joinSlack: 0.01,
     /** The walkthrough: a wait before the pace dot sets off, a pause at each join, and a hold at the end, in seconds. */
     demoLead: 0.5,
     demoPause: 0.45,

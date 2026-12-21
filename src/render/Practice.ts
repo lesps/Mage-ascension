@@ -1,6 +1,6 @@
 import { demoAt, demoSeconds, joinFractions, pieceName } from '../core/Coach';
 import { OPENINGS, School, Sigil, SIGILS } from '../core/Sigils';
-import { Pt, resample } from '../core/Trace';
+import { pathLength, Pt, resample } from '../core/Trace';
 import { TUNING } from '../core/Tuning';
 import { Dummy } from '../core/Yard';
 import { scoreLine, type PracticeState } from '../ui/Practice';
@@ -249,18 +249,136 @@ function drawYard(ctx: CanvasRenderingContext2D, st: PracticeState, now: number,
   for (const d of ds) drawDummy(ctx, d, now, dim);
 }
 
-/** Where each live sigil's guide is drawn: placed so its start sits under the finger's first touch. */
-function liveGuides(st: PracticeState, L: PracticeLayout): { sigil: Sigil; pts: Pt[] }[] {
+/** Where a frame point is drawn for the stroke being drawn: the guide placed so its start sits under the finger's first touch. */
+function placer(st: PracticeState, L: PracticeLayout): (p: Pt) => Pt {
   const s0 = st.stroke[0];
   const origin = toGuide(L, { x: 0, y: 0 });
   const off = s0 ? { x: s0.x - origin.x, y: s0.y - origin.y } : { x: 0, y: 0 };
-  return st.selector.alive.map((sigil) => ({
-    sigil,
-    pts: resample(sigil.points, 160).map((p) => {
-      const q = toGuide(L, p);
-      return { x: q.x + off.x, y: q.y + off.y };
-    }),
-  }));
+  return (p) => {
+    const q = toGuide(L, p);
+    return { x: q.x + off.x, y: q.y + off.y };
+  };
+}
+
+/** How much of a branch shows as its stub: this share of it, but no more than this many frame units. */
+const STUB_SHARE = 0.4;
+const STUB_MAX = 1.6;
+
+/** The first stretch of a branch: where it splits off from the others. */
+export function stubOf(points: Pt[]): Pt[] {
+  const len = Math.min(pathLength(points) * STUB_SHARE, STUB_MAX);
+  const out: Pt[] = [points[0]!];
+  let run = 0;
+  for (let i = 1; i < points.length && run < len; i++) {
+    run += Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y);
+    out.push(points[i]!);
+  }
+  return out;
+}
+
+/**
+ * Once the school is clear: the path the spells still in the running share, in full, then each
+ * choice only where it splits off. A branch is a short stub labelled with the spells it leads to;
+ * where a spell ends and others go on, a ring marks lifting there. A spell's whole guide shows only
+ * once it's the only one left.
+ */
+function drawPath(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, L: PracticeLayout, now: number): void {
+  const sh = st.shared;
+  if (!sh) return;
+  const place = placer(st, L);
+  const color = SCHOOL_COLORS[sh.sigil.school];
+  const locked = st.selector.locked;
+  const path = resample(sh.sigil.points, Math.round(Math.min(160, Math.max(40, pathLength(sh.sigil.points) * 7)))).map(place);
+  guideLine(ctx, path, color, locked ? 1.4 : 1.1);
+  arrows(ctx, path, alpha(color, 0.6), 10);
+  const taken: Box[] = [];
+  const end = path[path.length - 1]!;
+  for (const c of st.choices) {
+    if (!c.branch) continue;
+    const stub = resample(stubOf(c.branch.points), 30).map(place);
+    guideLine(ctx, stub, color, 0.9);
+    arrowHead(ctx, stub, alpha(color, 0.8));
+    label(ctx, v, c.label, stub[stub.length - 1]!, color, taken);
+  }
+  const lift = st.choices.find((c) => !c.branch);
+  if (lift) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, 13, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    label(ctx, v, lift.label, { x: end.x, y: end.y + 26 }, color, taken);
+  }
+  // Where the pieces join, filled once passed, and the pace dot running at par from when you set off.
+  const at = st.following?.at ?? 0;
+  for (const j of joinFractions(sh.sigil)) {
+    const q = path[Math.round(j * (path.length - 1))]!;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = at >= j ? color : 'rgba(20, 16, 42, 0.8)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  comet(ctx, path, (now - st.stroke[0]!.t) / 1000 / sh.sigil.parSeconds);
+  if (locked) label(ctx, v, locked.name, end, color, taken);
+  if (st.choosing) drawChoices(ctx, v, st, st.stroke[st.stroke.length - 1]!);
+}
+
+/** One arrowhead at the end of a path, pointing the way it goes. */
+function arrowHead(ctx: CanvasRenderingContext2D, pts: Pt[], color: string): void {
+  const [a, b] = [pts[pts.length - 3]!, pts[pts.length - 1]!];
+  const ang = Math.atan2(b.y - a.y, b.x - a.x);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(b.x + Math.cos(ang + 2.6) * 9, b.y + Math.sin(ang + 2.6) * 9);
+  ctx.lineTo(b.x, b.y);
+  ctx.lineTo(b.x + Math.cos(ang - 2.6) * 9, b.y + Math.sin(ang - 2.6) * 9);
+  ctx.stroke();
+}
+
+/**
+ * When you pause at a join: each choice floats above your finger, the way the school marks do. A
+ * branch shows the way its next piece goes; lifting shows as a ring.
+ */
+function drawChoices(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, at: Pt): void {
+  const choices = st.choices;
+  const color = SCHOOL_COLORS[st.shared!.sigil.school];
+  const spots = choiceSpots(v, at, choices.length);
+  choices.forEach((c, i) => {
+    const center = spots[i]!;
+    ctx.fillStyle = 'rgba(20, 16, 42, 0.8)';
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, REMIND_SIZE + 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3.5;
+    if (c.branch) {
+      const b = boxOf(c.branch.points);
+      const k = (REMIND_SIZE * 1.8) / Math.max(b.maxX - b.minX, b.maxY - b.minY, 0.01);
+      const [cx, cy] = [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2];
+      const pts = resample(c.branch.points, 40).map((q) => ({ x: center.x + (q.x - cx) * k, y: center.y + (q.y - cy) * k }));
+      polyline(ctx, pts);
+      arrowHead(ctx, pts, color);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(pts[0]!.x, pts[0]!.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, REMIND_SIZE * 0.6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    label(ctx, v, c.label, { x: center.x, y: center.y + REMIND_SIZE + 22 }, color);
+  });
 }
 
 /** Each floating mark's size (logical units per box unit) and the cell it sits in. */
@@ -274,18 +392,24 @@ const CELL_H = 100;
  * since the others can't be cast yet.
  */
 export function reminderSpots(v: View, at: Pt, schools: School[]): { school: School; center: Pt }[] {
-  const cols = Math.min(4, schools.length);
-  const rows = Math.ceil(schools.length / cols);
+  const spots = choiceSpots(v, at, schools.length);
+  return schools.map((school, i) => ({ school, center: spots[i]! }));
+}
+
+/** Where `n` floating choices sit: in rows of up to four just above the finger, or below it when there's no room above. */
+export function choiceSpots(v: View, at: Pt, n: number): Pt[] {
+  const cols = Math.min(4, n);
+  const rows = Math.ceil(n / cols);
   const [bw, bh] = [cols * CELL_W, rows * CELL_H];
   const left = Math.max(8, Math.min(v.width - 8 - bw, at.x - bw / 2));
   let top = at.y - 56 - bh;
   if (top < 106) top = at.y + 56;
   top = Math.max(106, Math.min(v.height - 8 - bh, top));
-  return schools.map((school, i) => {
+  return Array.from({ length: n }, (_, i) => {
     const [r, c] = [Math.floor(i / cols), i % cols];
-    const inRow = Math.min(cols, schools.length - r * cols);
+    const inRow = Math.min(cols, n - r * cols);
     const shift = ((cols - inRow) * CELL_W) / 2;
-    return { school, center: { x: left + shift + (c + 0.5) * CELL_W, y: top + r * CELL_H + REMIND_SIZE + 6 } };
+    return { x: left + shift + (c + 0.5) * CELL_W, y: top + r * CELL_H + REMIND_SIZE + 6 };
   });
 }
 
@@ -325,32 +449,8 @@ function drawSelect(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, L
   if (st.drawing) {
     const s0 = st.stroke[0]!;
     const schools = new Set(st.selector.alive.map((s) => s.school));
-    if (schools.size === 1) {
-      // The school is known: show only its spells that still fit, branching from where you started.
-      const guides = liveGuides(st, L);
-      const locked = st.selector.locked;
-      for (const g of guides) guideLine(ctx, g.pts, SCHOOL_COLORS[g.sigil.school], locked ? 1.4 : 0.8);
-      if (locked) arrows(ctx, guides[0]!.pts, alpha(SCHOOL_COLORS[locked.school], 0.6), 10);
-      const followed = guides.find((g) => g.sigil === st.following?.sigil);
-      if (followed) {
-        // Where the pieces join, filled once passed, and the pace dot running at par from when you set off.
-        const joins = joinFractions(followed.sigil);
-        const at = st.following!.at;
-        for (const j of joins) {
-          const q = followed.pts[Math.round(j * (followed.pts.length - 1))]!;
-          ctx.strokeStyle = SCHOOL_COLORS[followed.sigil.school];
-          ctx.fillStyle = at >= j ? SCHOOL_COLORS[followed.sigil.school] : 'rgba(20, 16, 42, 0.8)';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(q.x, q.y, 6, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-        comet(ctx, followed.pts, (now - s0.t) / 1000 / followed.sigil.parSeconds);
-      }
-      const taken: Box[] = [];
-      for (const g of guides) label(ctx, v, g.sigil.name, g.pts[g.pts.length - 1]!, SCHOOL_COLORS[g.sigil.school], taken);
-    } else if (st.reminding) drawReminder(ctx, v, st, s0, st.stroke.length > 1 ? 0.55 : 1);
+    if (schools.size === 1) drawPath(ctx, v, st, L, now);
+    else if (st.reminding) drawReminder(ctx, v, st, s0, st.stroke.length > 1 ? 0.55 : 1);
     ctx.strokeStyle = 'rgba(255, 210, 122, 0.25)';
     ctx.lineWidth = 16;
     polyline(ctx, st.stroke);
@@ -468,12 +568,17 @@ export function headline(st: PracticeState): { title: string; detail: string; co
     const title = locked ? locked.name : SCHOOL_NAMES[alive[0]!.school];
     const color = locked ? SCHOOL_COLORS[locked.school] : COLORS.ink;
     const f = st.following;
-    if (f && f.drift >= TUNING.coach.driftOff) return { title, detail: 'Drifting off the guide: ease back on', color };
-    if (f) {
-      const k = joinFractions(f.sigil).filter((j) => f.at >= j).length;
-      return { title, detail: `${k + 1} of ${f.sigil.pieces.length}: ${pieceName(f.sigil.pieces[k]!)}`, color };
-    }
-    return { title, detail: locked ? 'Keep going and lift at the end' : alive.map((s) => s.name).join(' · '), color };
+    const sh = st.shared;
+    if (!f || !sh) return { title, detail: locked ? 'Keep going and lift at the end' : alive.map((s) => s.name).join(' · '), color };
+    if (st.choosing) return { title, detail: 'Choose where to go next', color };
+    if (f.drift >= TUNING.coach.driftOff) return { title, detail: 'Drifting off the guide: ease back on', color };
+    const pieces = sh.sigil.pieces;
+    const k = Math.min(pieces.length - 1, joinFractions(sh.sigil).filter((j) => f.at >= j).length);
+    const name = pieceName(pieces[k]!);
+    const others = alive.filter((s) => s !== sh.ends);
+    if (sh.ends && others.length && k === pieces.length - 1) return { title, detail: `${name}: lift for ${sh.ends.name}, or go on for ${others.map((s) => s.name).join(' or ')}`, color };
+    if (!sh.ends) return { title, detail: `${name}, then ${sh.node.branches.filter((b) => b.node.sigils.some((s) => alive.includes(s))).map((b) => pieceName({ glyph: b.glyph, from: 0, to: 0 })).join(' or ')}`, color };
+    return { title, detail: `${k + 1} of ${pieces.length}: ${name}`, color };
   }
   if (st.message) return st.message;
   return { title: st.focus.name, detail: 'Follow the dot. Tap for another spell', color: SCHOOL_COLORS[st.focus.school] };

@@ -1,4 +1,4 @@
-import { endDirection, Glyph, Sigil } from './Sigils';
+import { endDirection, Glyph, makeSigil, Sigil, startsWith } from './Sigils';
 import { normalize, pathLength, Pt, resample, scoreTrace, TimedPt, TraceScore } from './Trace';
 import { TUNING, Tuning } from './Tuning';
 
@@ -43,6 +43,42 @@ export function selectionTree(sigils: Sigil[]): TreeNode {
     node.ends = s;
   }
   return root;
+}
+
+/** What the stroke follows while several spells share its start. */
+export interface Shared {
+  /** The shortest spell still in the running that every other one starts with, or else the chain they all share. */
+  sigil: Sigil;
+  /** The spell that lifting at the shared path's end casts, if there is one. */
+  ends: Sigil | null;
+  /** The node of the selection tree at the shared path's end: the choices that come next. */
+  node: TreeNode;
+}
+
+const sharedCache = new WeakMap<TreeNode, Sigil>();
+
+/**
+ * The path every spell still in the running shares. While Fire Bolt and Fireball are both alive,
+ * that's Fire Bolt; while all three Evocation spells are, it's the Evocation mark. As spells only
+ * ever drop out, the path only ever grows, so the screen never flips back. Null until the school is clear.
+ */
+export function sharedPath(tree: TreeNode, alive: Sigil[]): Shared | null {
+  if (!alive.length) return null;
+  let node = tree;
+  let depth = 0;
+  for (;;) {
+    const next = node.branches.find((b) => alive.every((s) => b.node.sigils.includes(s)));
+    if (!next) break;
+    node = next.node;
+    depth++;
+  }
+  if (depth === 0) return null;
+  const ends = node.ends && alive.includes(node.ends) ? node.ends : null;
+  if (ends) return { sigil: ends, ends, node };
+  const first = alive[0]!;
+  let sigil = sharedCache.get(node);
+  if (!sigil) sharedCache.set(node, (sigil = makeSigil(`${first.school}~${depth}`, '', first.school, first.opening, first.parts.slice(0, depth - 1))));
+  return { sigil, ends: null, node };
 }
 
 /** Evenly spaced points along a template, so a prefix of any length can be cut quickly. */
@@ -166,16 +202,65 @@ export class Selector {
 
   /**
    * When the finger lifts: of the sigils still in the running, the one the whole stroke matches
-   * best, scored against its own template. Lifting partway through Fireball's chain at the end of
-   * the flame casts Fire Bolt this way. Null for a tap or scratch.
+   * best, scored against its own template. Lifting at the end of the flame casts Fire Bolt this
+   * way. If that would fizzle or backfire because you stopped partway into the next piece, the
+   * spell you had already finished casts instead, at reduced power: stopping partway round
+   * Fireball's loop casts Fire Bolt. Null for a tap or scratch.
    */
-  resolve(stroke: TimedPt[]): { sigil: Sigil; score: TraceScore } | null {
-    let pick: { sigil: Sigil; score: TraceScore } | null = null;
+  resolve(stroke: TimedPt[]): Resolved | null {
+    let pick: Resolved | null = null;
     for (const sigil of this.alive) {
       const score = scoreTrace(stroke, sigil, this.tuning);
       if (!score) return null;
-      if (!pick || score.precision > pick.score.precision) pick = { sigil, score };
+      if (!pick || score.precision > pick.score.precision) pick = { sigil, score, stroke, unfinished: null };
     }
-    return pick;
+    if (!pick || pick.score.outcome === 'clean' || pick.score.outcome === 'overchannel') return pick;
+    const finished = this.finished(stroke, pick.sigil);
+    return finished ?? pick;
   }
+
+  /** The longest spell that `sigil` starts with whose whole stroke you finished before going on and stopping. */
+  private finished(stroke: TimedPt[], sigil: Sigil): Resolved | null {
+    const { goneOnBy, unfinishedPower } = this.tuning.select;
+    const shorter = this.known.filter((p) => p !== sigil && startsWith(sigil, p)).sort((a, b) => b.parts.length - a.parts.length);
+    const total = pathLength(stroke);
+    for (const p of shorter) {
+      const cut = this.cutAt(stroke, p);
+      const part = stroke.slice(0, cut + 1);
+      if (total < pathLength(part) * goneOnBy) continue;
+      const score = scoreTrace(part, p, this.tuning);
+      if (!score || !(score.outcome === 'clean' || score.outcome === 'overchannel')) continue;
+      return { sigil: p, score: { ...score, power: score.power * unfinishedPower }, stroke: part, unfinished: sigil };
+    }
+    return null;
+  }
+
+  /** Where in the stroke the whole of `sigil` ends: the cut whose start best matches the sigil's shape. */
+  private cutAt(stroke: TimedPt[], sigil: Sigil): number {
+    const n = this.tuning.select.samples;
+    const goal = normalize(resample(sigil.points, n));
+    const errorAt = (c: number) => {
+      const mine = normalize(resample(stroke.slice(0, c + 1), n));
+      return mine.reduce((s, q, j) => s + Math.hypot(q.x - goal[j]!.x, q.y - goal[j]!.y), 0) / n;
+    };
+    const stride = Math.max(1, Math.floor(stroke.length / 64));
+    let [best, at] = [Infinity, stroke.length - 1];
+    for (let c = 3; c < stroke.length; c += stride) {
+      const e = errorAt(c);
+      if (e < best) [best, at] = [e, c];
+    }
+    for (let c = Math.max(3, at - stride); c <= Math.min(stroke.length - 1, at + stride); c++) {
+      const e = errorAt(c);
+      if (e < best) [best, at] = [e, c];
+    }
+    return at;
+  }
+}
+
+/** A spell picked at lift: its score, the part of the stroke it was scored on, and the spell you set out on if you stopped short of it. */
+export interface Resolved {
+  sigil: Sigil;
+  score: TraceScore;
+  stroke: TimedPt[];
+  unfinished: Sigil | null;
 }

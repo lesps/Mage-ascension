@@ -6,6 +6,7 @@ import {
   FIRE_BOLT,
   FIREBALL,
   FLAME,
+  LIGHTNING_BOLT,
   GLYPHS,
   layout,
   OPENINGS,
@@ -16,6 +17,8 @@ import {
 } from '../src/core/Sigils';
 import { pathLength, resample } from '../src/core/Trace';
 import { selectionTree, TreeNode } from '../src/core/Select';
+import { SPELLS } from '../src/core/Spells';
+import { FRAME } from '../src/render/Practice';
 
 const DEG = 180 / Math.PI;
 
@@ -219,6 +222,59 @@ describe('the selection tree', () => {
     walk(tree);
   });
 
+  it('gives every branch its own space: branches out of one join don’t cross in their first half', () => {
+    const half = (pts: { x: number; y: number }[]) => {
+      const r = resample(pts, 101).slice(0, 51);
+      // Leave out a little round the join itself, where every branch starts from the same point.
+      return r.filter((q) => Math.hypot(q.x - r[0]!.x, q.y - r[0]!.y) > 0.25);
+    };
+    const walk = (n: TreeNode) => {
+      for (const [i, a] of n.branches.entries())
+        for (const b of n.branches.slice(i + 1)) expect(crosses(half(a.points), half(b.points)), `${a.glyph.id} vs ${b.glyph.id}`).toBe(false);
+      n.branches.forEach((b) => walk(b.node));
+    };
+    // Joins only: the school marks all start from one point and are told apart by their shape.
+    for (const b of tree.branches) walk(b.node);
+  });
+
+  it('keeps Lightning Bolt’s bolt clear of the flame and Fireball’s loop', () => {
+    const bolt = LIGHTNING_BOLT.points.slice(LIGHTNING_BOLT.pieces[1]!.from);
+    const fire = FIREBALL.points.slice(FIREBALL.pieces[1]!.from);
+    const away = (pts: { x: number; y: number }[]) => pts.filter((q) => Math.hypot(q.x - pts[0]!.x, q.y - pts[0]!.y) > 0.25);
+    expect(crosses(away(bolt), away(fire))).toBe(false);
+  });
+
+  it('keeps to four branches or fewer out of any join', () => {
+    const walk = (n: TreeNode) => {
+      expect(n.branches.length + (n.ends && n.branches.length ? 1 : 0)).toBeLessThanOrEqual(4);
+      n.branches.forEach((b) => walk(b.node));
+    };
+    for (const b of tree.branches) walk(b.node);
+  });
+
+  it('makes the first glyph after a school’s mark name the element, so the first choice means something', () => {
+    const byGlyph = new Map<string, Set<string>>();
+    for (const sp of SPELLS) {
+      if (!('element' in sp.effect)) continue;
+      const g = sp.sigil.parts[0]!.glyph.id;
+      byGlyph.set(g, (byGlyph.get(g) ?? new Set()).add(sp.effect.element));
+    }
+    for (const [g, els] of byGlyph) expect(els.size, g).toBe(1);
+    const firstFor = new Map<string, string>();
+    for (const [g, els] of byGlyph) for (const e of els) {
+      expect(firstFor.get(e) ?? g, e).toBe(g);
+      firstFor.set(e, g);
+    }
+  });
+
+  it('keeps Lightning Bolt inside the frame the other spells already need, so the guide doesn’t shrink', () => {
+    const others = SIGILS.filter((s) => s.id !== 'lightning-bolt').flatMap((s) => s.points);
+    const lb = SIGILS.find((s) => s.id === 'lightning-bolt')!.points;
+    const maxX = Math.max(...others.map((q) => q.x), 4.4);
+    for (const q of lb) expect(q.x).toBeLessThanOrEqual(maxX + 1e-9);
+    expect(FRAME.maxX - FRAME.minX).toBeLessThanOrEqual(4.4 + 1.64 + 1e-6);
+  });
+
   it('turns every branch away from the stroke it follows by 60 degrees or more', () => {
     const walk = (n: TreeNode, heading: number | null) => {
       for (const b of n.branches) {
@@ -229,3 +285,17 @@ describe('the selection tree', () => {
     walk(tree, null);
   });
 });
+
+/** Whether two polylines cross anywhere. */
+function crosses(a: { x: number; y: number }[], b: { x: number; y: number }[]): boolean {
+  const side = (p: { x: number; y: number }, q: { x: number; y: number }, r: { x: number; y: number }) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  for (let i = 1; i < a.length; i++)
+    for (let j = 1; j < b.length; j++) {
+      const [p1, p2, q1, q2] = [a[i - 1]!, a[i]!, b[j - 1]!, b[j]!];
+      if (Math.max(p1.x, p2.x) < Math.min(q1.x, q2.x) || Math.max(q1.x, q2.x) < Math.min(p1.x, p2.x)) continue;
+      if (Math.max(p1.y, p2.y) < Math.min(q1.y, q2.y) || Math.max(q1.y, q2.y) < Math.min(p1.y, p2.y)) continue;
+      const d1 = side(p1, p2, q1), d2 = side(p1, p2, q2), d3 = side(q1, q2, p1), d4 = side(q1, q2, p2);
+      if (d1 * d2 < 0 && d3 * d4 < 0) return true;
+    }
+  return false;
+}

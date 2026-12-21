@@ -239,8 +239,11 @@ export const FLAME = glyph(
   ),
 );
 
-/** A bolt of lightning as one smooth swoop: out to the right, back across, and up and right again. */
-export const ZIGZAG = glyph('zigzag', smooth(p(-0.55, 1), p(-0.15, 0.78), p(0.4, 0.4), p(0.25, -0.05), p(-0.25, -0.25), p(-0.2, -0.65), p(0.15, -0.85), p(0.55, -1)));
+/**
+ * A bolt of lightning: out to the right under the flame's base, then up its own side of the sigil
+ * with one kick back and on up to the right, so it never crosses the flame or Fireball's loop.
+ */
+export const ZIGZAG = glyph('zigzag', smooth(p(-0.670, 0.860), p(-0.446, 0.962), p(-0.119, 0.991), p(0.208, 0.901), p(0.412, 0.656), p(0.473, 0.268), p(0.330, -0.099), p(0.350, -0.487), p(0.534, -0.793), p(0.673, -0.997)));
 
 /**
  * The ball of Fireball: one loop round the top of the flame, from the tongue's tip and back to it.
@@ -322,7 +325,8 @@ const RATE = (pathLength(FLAME.points) * FLAME_SCALE) / 1.2;
 /** Extra time for each sharp corner inside a sigil. */
 const CORNER_SECONDS = 0.05;
 
-function sigil(id: string, name: string, school: School, opening: Glyph, parts: Part[]): Sigil {
+/** Builds a sigil from its school's opening and its chain: its points, pieces and par time. */
+export function makeSigil(id: string, name: string, school: School, opening: Glyph, parts: Part[]): Sigil {
   const { points, pieces } = layout(opening, parts);
   const parSeconds = Math.round((pathLength(points) / RATE + CORNER_SECONDS * parts.length) * 10) / 10;
   return { id, name, school, parSeconds, opening, parts, points, pieces };
@@ -331,22 +335,25 @@ function sigil(id: string, name: string, school: School, opening: Glyph, parts: 
 const flame = chain(EVOCATION_OPENING, [FLAME, FLAME_SCALE]);
 
 /** Fire Bolt: the flick, then the flame. */
-export const FIRE_BOLT = sigil('fire-bolt', 'Fire Bolt', 'evocation', EVOCATION_OPENING, flame);
+export const FIRE_BOLT = makeSigil('fire-bolt', 'Fire Bolt', 'evocation', EVOCATION_OPENING, flame);
 
 /** Fireball: Fire Bolt's whole stroke, then from the tongue's tip one loop round the top of the flame. Contains Fire Bolt. */
-export const FIREBALL = sigil('fireball', 'Fireball', 'evocation', EVOCATION_OPENING, [...flame, upright(FLAME.exit, BURST, 1.7)]);
+export const FIREBALL = makeSigil('fireball', 'Fireball', 'evocation', EVOCATION_OPENING, [...flame, upright(FLAME.exit, BURST, 1.7)]);
 
-/** Lightning Bolt: the flick, then a lightning swoop up and to the right. */
-export const LIGHTNING_BOLT = sigil('lightning-bolt', 'Lightning Bolt', 'evocation', EVOCATION_OPENING, chain(EVOCATION_OPENING, [ZIGZAG, 3]));
+/** The bolt's size: it fits beside the flame, inside the frame the other spells need. */
+const LIGHTNING_SCALE = 2.45;
+
+/** Lightning Bolt: the flick, then a bolt out to the right and up beside where the flame would be. */
+export const LIGHTNING_BOLT = makeSigil('lightning-bolt', 'Lightning Bolt', 'evocation', EVOCATION_OPENING, chain(EVOCATION_OPENING, [ZIGZAG, LIGHTNING_SCALE]));
 
 /** Shield: the ward's curve, then a rounded shield drawn up from its end. */
-export const SHIELD = sigil('shield', 'Shield', 'abjuration', ABJURATION_OPENING, chain(ABJURATION_OPENING, [SHIELD_OUTLINE, 2.4]));
+export const SHIELD = makeSigil('shield', 'Shield', 'abjuration', ABJURATION_OPENING, chain(ABJURATION_OPENING, [SHIELD_OUTLINE, 2.4]));
 
 /** Warding Bond: the ward's curve, then two linked rings, down into the lower one first. */
-export const WARDING_BOND = sigil('warding-bond', 'Warding Bond', 'abjuration', ABJURATION_OPENING, chain(ABJURATION_OPENING, [LINKS, 2.2]));
+export const WARDING_BOND = makeSigil('warding-bond', 'Warding Bond', 'abjuration', ABJURATION_OPENING, chain(ABJURATION_OPENING, [LINKS, 2.2]));
 
 /** Dispel Magic: the ward's curve, then a slash back up and left that curls into a crook. */
-export const DISPEL_MAGIC = sigil('dispel-magic', 'Dispel Magic', 'abjuration', ABJURATION_OPENING, chain(ABJURATION_OPENING, [CROOK, 2.6]));
+export const DISPEL_MAGIC = makeSigil('dispel-magic', 'Dispel Magic', 'abjuration', ABJURATION_OPENING, chain(ABJURATION_OPENING, [CROOK, 2.6]));
 
 /** Every sigil in the game so far. */
 export const SIGILS: Sigil[] = [FIRE_BOLT, LIGHTNING_BOLT, FIREBALL, SHIELD, WARDING_BOND, DISPEL_MAGIC];
