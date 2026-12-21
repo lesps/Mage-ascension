@@ -51,6 +51,22 @@ export const TUNING = {
     /** ...and after this many seconds of holding still, the school marks float up as a reminder. */
     remindAfter: 0.35,
   },
+  /** Coaching while a sigil is learned (see Coach.ts). */
+  coach: {
+    /** A trace quicker than this share of par that lost its shape was rushed. */
+    rushedBelow: 0.8,
+    /** A press that moves less than this many logical units before lifting is a tap (it shows the next spell). */
+    tapBelow: 12,
+    /** How many of the stroke's newest samples (out of select.samples) its live drift is judged on. */
+    driftSamples: 6,
+    /** Live drift (normalized distance) at which the stroke turns from gold to orange, and from orange to red. */
+    driftNear: 0.12,
+    driftOff: 0.25,
+    /** The walkthrough: a wait before the pace dot sets off, a pause at each join, and a hold at the end, in seconds. */
+    demoLead: 0.5,
+    demoPause: 0.45,
+    demoTail: 1.2,
+  },
   /** Reading the shape step's stroke as a line or a circle (see Shape.ts). */
   shape: {
     /** Strokes shorter than this many logical units are taps. */

@@ -2,12 +2,13 @@ import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
 import { drawPractice, FRAME, headline, practiceLayout, reminderSpots, toGuide } from '../src/render/Practice';
 import { fitView, View } from '../src/render/Viewport';
-import { FIRE_BOLT, FIREBALL, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
+import { FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
 import { resample, TimedPt } from '../src/core/Trace';
 import { PracticeState } from '../src/ui/Practice';
 import { stubCanvas, textEdges, fontSize } from './canvasStub';
 import { seeded } from './seeded';
 import { RUNS } from './props';
+import { TUNING } from '../src/core/Tuning';
 
 const SCREENS = [
   [375, 667],
@@ -160,6 +161,81 @@ describe('casting in the practice yard', () => {
   });
 });
 
+describe('learning a sigil', () => {
+  it('starts on the first spell and moves to the next on a tap', () => {
+    const st = state();
+    expect(st.focus).toBe(SIGILS[0]);
+    expect(headline(st).title).toBe(SIGILS[0]!.name);
+    expect(headline(st).detail).toMatch(/tap/i);
+    for (let k = 1; k <= SIGILS.length; k++) {
+      st.down({ x: 100, y: 500, t: 0 });
+      st.release(seeded(1), 0);
+      expect(st.focus).toBe(SIGILS[k % SIGILS.length]);
+    }
+  });
+
+  it('keeps working on the spell you last tried, and a tap clears the last try', () => {
+    const st = state();
+    trace(st, FIREBALL, FIREBALL.parSeconds, 30);
+    st.release(seeded(1), 0);
+    expect(st.focus).toBe(st.last!.sigil);
+    expect(st.message).not.toBeNull();
+    st.down({ x: 100, y: 500, t: 0 });
+    st.release(seeded(1), 0);
+    expect(st.message).toBeNull();
+    expect(st.traceShown).toBe(false);
+  });
+
+  it('tells you after a miss which piece to work on and what to try', () => {
+    const st = state();
+    trace(st, FIRE_BOLT, FIRE_BOLT.parSeconds, 30);
+    st.release(seeded(1), 0);
+    const c = st.last!.coach;
+    expect(c.pieces.map((p) => p.name)).toEqual(['Evocation mark', 'Flame']);
+    expect(headline(st).detail).toBe(c.hint);
+  });
+
+  it('gives the next-try hint after a spell lands, too', () => {
+    const st = state();
+    trace(st, LIGHTNING_BOLT);
+    st.release(seeded(1), 0);
+    const d = st.yard.dummies[2]!;
+    line(st, { x: d.x - 150, y: d.y }, { x: d.x + 150, y: d.y });
+    expect(st.release(seeded(1), 0)).toBe('cast');
+    expect(headline(st).detail).toBe(st.last!.coach.hint);
+  });
+
+  it('follows the stroke once the school is clear, ticking at each join it passes', () => {
+    const st = state();
+    const L = practiceLayout(st.view);
+    const pts = resample(FIREBALL.points, 200).map((p, i) => ({ ...toGuide(L, p), t: 1000 + i * 10 }));
+    st.down(pts[0]!);
+    const pieceAt: string[] = [];
+    for (const p of pts.slice(1)) {
+      st.move(p);
+      if (st.following) pieceAt.push(headline(st).detail);
+    }
+    expect(st.ticks).toBe(2);
+    expect(st.following!.at).toBeGreaterThan(0.9);
+    expect(pieceAt).toContain('3 of 3: Loop');
+    expect(pieceAt.some((d) => d.startsWith('2 of 3'))).toBe(true);
+    expect(st.drifts).toHaveLength(st.stroke.length);
+    expect(Math.max(...st.drifts)).toBeLessThan(0.12);
+  });
+
+  it('warns while the stroke drifts off the guide', () => {
+    const st = state();
+    const L = practiceLayout(st.view);
+    const pts = resample(FIRE_BOLT.points, 150).map((p, i) => ({ ...toGuide(L, p), t: 1000 + i * 10 }));
+    st.down(pts[0]!);
+    for (const p of pts.slice(1, 70)) st.move(p);
+    const last = st.stroke[st.stroke.length - 1]!;
+    for (let i = 1; i <= 40; i++) st.move({ x: last.x - i * 5, y: last.y + i * 2, t: last.t + i * 10 });
+    expect(st.following!.drift).toBeGreaterThan(TUNING.coach.driftOff);
+    expect(headline(st).detail).toMatch(/drift/i);
+  });
+});
+
 describe('the school-mark reminder', () => {
   it('floats the open schools’ marks after a moment of holding still, and only those', () => {
     const st = state();
@@ -253,9 +329,18 @@ describe('drawing the practice yard', () => {
       after.release(seeded(1), 0);
       for (let i = 0; i < 30; i++) after.step(1 / 60, seeded(i));
       states.push(after);
+      const missed = state(v);
+      trace(missed, FIREBALL, FIREBALL.parSeconds, 30);
+      missed.release(seeded(1), 0);
+      states.push(missed);
+      const watching = state(v);
+      trace(watching, FIREBALL, FIREBALL.parSeconds, 30);
+      watching.release(seeded(1), 0);
+      watching.idle = 1.5;
+      states.push(watching);
       for (const st of states) {
         const { ctx, texts } = stubCanvas();
-        drawPractice(ctx, v, st, 1200, '0.3.1');
+        drawPractice(ctx, v, st, st === states[states.length - 1] ? 9000 : 1200, '0.3.1');
         expect(texts.length).toBeGreaterThan(1);
         for (const t of texts) {
           const [l, r] = textEdges(t);

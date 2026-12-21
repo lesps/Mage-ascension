@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.3 (2026-12-21)
+
+Better guidance while you learn a sigil, after your note that the tutorial should guide early
+mastery better.
+
+- The idle demo is now a walkthrough of the spell you're learning: its pieces are numbered, the
+  pace dot runs each piece at par and waits at each join, and the current piece is lit with its
+  arrows and name. Tap to see the next spell; the spell you last cast stays as the one shown.
+- While you draw, the headline names the piece you're on ("2 of 3: Flame"), the joins on the guide
+  fill in as you pass them with a soft tick (a short buzz too on Android), a pace dot runs at par,
+  and your stroke turns orange then red where it drifts off the guide, with a warning at the top.
+- After a try, your trace shows each piece's score, the weakest piece is named in red, and the
+  headline gives one next-try hint. The walkthrough then highlights that piece. The full numbers
+  (precision, speed, power, time) moved to the bottom of the screen.
+- Per-piece scores cut the stroke where it reaches each join, so one piece drawn too long or too
+  big shows on that piece and not the ones after it. How a cast is scored hasn't changed.
+
 ## 0.3.2 (2026-12-20)
 
 Smoother sigils, after your note that Fireball was too intricate.

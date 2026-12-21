@@ -1,7 +1,9 @@
+import { demoAt, demoSeconds, joinFractions, pieceName } from '../core/Coach';
 import { OPENINGS, School, Sigil, SIGILS } from '../core/Sigils';
 import { Pt, resample } from '../core/Trace';
+import { TUNING } from '../core/Tuning';
 import { Dummy } from '../core/Yard';
-import type { PracticeState } from '../ui/Practice';
+import { scoreLine, type PracticeState } from '../ui/Practice';
 import { drawFx } from './Effects';
 import { View } from './Viewport';
 
@@ -319,9 +321,6 @@ function drawReminder(ctx: CanvasRenderingContext2D, v: View, st: PracticeState,
   ctx.globalAlpha = 1;
 }
 
-/** Seconds each sigil is shown in the idle demo. */
-const DEMO_SECONDS = 3.2;
-
 function drawSelect(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, L: PracticeLayout, now: number, since: number): void {
   if (st.drawing) {
     const s0 = st.stroke[0]!;
@@ -332,15 +331,36 @@ function drawSelect(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, L
       const locked = st.selector.locked;
       for (const g of guides) guideLine(ctx, g.pts, SCHOOL_COLORS[g.sigil.school], locked ? 1.4 : 0.8);
       if (locked) arrows(ctx, guides[0]!.pts, alpha(SCHOOL_COLORS[locked.school], 0.6), 10);
+      const followed = guides.find((g) => g.sigil === st.following?.sigil);
+      if (followed) {
+        // Where the pieces join, filled once passed, and the pace dot running at par from when you set off.
+        const joins = joinFractions(followed.sigil);
+        const at = st.following!.at;
+        for (const j of joins) {
+          const q = followed.pts[Math.round(j * (followed.pts.length - 1))]!;
+          ctx.strokeStyle = SCHOOL_COLORS[followed.sigil.school];
+          ctx.fillStyle = at >= j ? SCHOOL_COLORS[followed.sigil.school] : 'rgba(20, 16, 42, 0.8)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(q.x, q.y, 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        comet(ctx, followed.pts, (now - s0.t) / 1000 / followed.sigil.parSeconds);
+      }
       const taken: Box[] = [];
       for (const g of guides) label(ctx, v, g.sigil.name, g.pts[g.pts.length - 1]!, SCHOOL_COLORS[g.sigil.school], taken);
     } else if (st.reminding) drawReminder(ctx, v, st, s0, st.stroke.length > 1 ? 0.55 : 1);
     ctx.strokeStyle = 'rgba(255, 210, 122, 0.25)';
     ctx.lineWidth = 16;
     polyline(ctx, st.stroke);
-    ctx.strokeStyle = COLORS.stroke;
+    // The stroke itself, gold while it follows the guide, turning orange and red where it drifts.
     ctx.lineWidth = 4.5;
-    polyline(ctx, st.stroke);
+    for (let i = 1; i < st.stroke.length; i++) {
+      const d = st.drifts[i] ?? 0;
+      ctx.strokeStyle = d < TUNING.coach.driftNear ? COLORS.stroke : d < TUNING.coach.driftOff ? COLORS.near : COLORS.off;
+      polyline(ctx, [st.stroke[i - 1]!, st.stroke[i]!]);
+    }
     if (st.stroke.length === 1) {
       ctx.fillStyle = COLORS.good;
       ctx.beginPath();
@@ -351,41 +371,81 @@ function drawSelect(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, L
   }
   // A trace that fizzled or backfired stays for a moment, coloured by where it strayed.
   if (st.last && since < 2.5 && st.traceShown) {
-    drawLastTrace(ctx, st, Math.max(0.3, 1 - since / 2.5));
+    drawLastTrace(ctx, v, st, Math.max(0.3, 1 - since / 2.5));
     return;
   }
-  // Idle: one sigil at a time, traced by the pace dot at par speed.
-  const k = Math.floor(st.idle / DEMO_SECONDS) % st.known.length;
-  const demo = st.known[k]!;
-  const demoPts = resample(demo.points, 160).map((p) => toGuide(L, p));
-  const t = st.idle % DEMO_SECONDS;
-  guideLine(ctx, demoPts, SCHOOL_COLORS[demo.school], 0.55);
-  comet(ctx, demoPts, (t - 0.4) / demo.parSeconds);
-  label(ctx, v, demo.name, demoPts[demoPts.length - 1]!, alpha(SCHOOL_COLORS[demo.school], 0.9));
-  ctx.fillStyle = alpha(SCHOOL_COLORS[demo.school], 0.8);
-  ctx.beginPath();
-  ctx.arc(demoPts[0]!.x, demoPts[0]!.y, 6 + 1.5 * Math.sin(now / 250), 0, Math.PI * 2);
-  ctx.fill();
+  drawWalkthrough(ctx, v, st, L, now);
 }
 
-/** The last trace, coloured by how far each part strayed from its sigil: gold on the line, red off it. */
-function drawLastTrace(ctx: CanvasRenderingContext2D, st: PracticeState, a: number): void {
+/**
+ * Idle: the spell being learned, piece by piece. Every piece is numbered at its start; the pace dot
+ * runs each one at par and waits at each join, and the piece it's on is bright with its arrows and
+ * its name. After a miss on this spell, its weakest piece glows orange with its score.
+ */
+function drawWalkthrough(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, L: PracticeLayout, now: number): void {
+  const s = st.focus;
+  const color = SCHOOL_COLORS[s.school];
+  const pts = resample(s.points, 200).map((p) => toGuide(L, p));
+  const bounds = [0, ...joinFractions(s), 1];
+  const slice = (k: number) => pts.slice(Math.round(bounds[k]! * 199), Math.round(bounds[k + 1]! * 199) + 1);
+  const d = demoAt(s, st.idle % demoSeconds(s));
+  const taken: Box[] = [];
+  const weak = st.last?.sigil === s && st.last.coach.weakest.precision < TUNING.overchannelPrecision ? st.last.coach.weakest : null;
+  guideLine(ctx, pts, color, 0.45);
+  s.pieces.forEach((p, k) => {
+    const own = slice(k);
+    if (weak && weak.name === pieceName(p)) {
+      ctx.strokeStyle = alpha(COLORS.near, 0.35 + 0.15 * Math.sin(now / 200));
+      ctx.lineWidth = 26;
+      polyline(ctx, own);
+      label(ctx, v, `${weak.name} ${Math.round(weak.precision * 100)}%`, own[Math.floor(own.length / 2)]!, COLORS.near, taken);
+    }
+    if (k <= d.piece) guideLine(ctx, own, color, k === d.piece ? 1.4 : 0.9);
+    if (k === d.piece) arrows(ctx, own, alpha(color, 0.75), 10);
+  });
+  // Number each piece where it starts.
+  s.pieces.forEach((_, k) => {
+    const q = pts[Math.round(bounds[k]! * 199)]!;
+    ctx.fillStyle = k === d.piece ? color : 'rgba(20, 16, 42, 0.85)';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.textBaseline = 'middle';
+    text(ctx, String(k + 1), q.x, q.y + 0.5, '700 12px system-ui, sans-serif', k === d.piece ? COLORS.sky : color);
+  });
+  comet(ctx, pts, d.u);
+  const own = slice(d.piece);
+  label(ctx, v, `${d.piece + 1} · ${pieceName(s.pieces[d.piece]!)}`, own[Math.floor(own.length / 2)]!, color, taken);
+}
+
+/** The last trace, coloured by how far each part strayed from its own piece of the sigil, with each piece's score. */
+function drawLastTrace(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, a: number, labels = true): void {
   if (!st.last) return;
-  const { points, errors } = st.last.score;
+  const { points, errors, pieces, weakest } = st.last.coach;
   ctx.globalAlpha = a;
   ctx.lineCap = 'round';
   ctx.lineWidth = 4.5;
   for (let i = 1; i < points.length; i++) {
+    if (pieces.some((p) => p.from === i)) continue;
     const e = Math.max(errors[i - 1]!, errors[i]!);
     ctx.strokeStyle = e < NEAR ? COLORS.good : e < OFF ? COLORS.near : COLORS.off;
     polyline(ctx, [points[i - 1]!, points[i]!]);
   }
   ctx.globalAlpha = 1;
+  if (!labels || pieces.length < 2) return;
+  const taken: Box[] = [];
+  for (const p of pieces) {
+    const color = p.precision >= TUNING.overchannelPrecision ? COLORS.good : p === weakest ? COLORS.off : COLORS.near;
+    label(ctx, v, `${p.name} ${Math.round(p.precision * 100)}%`, points[Math.floor((p.from + p.to) / 2)]!, alpha(color, a), taken);
+  }
 }
 
-function drawShape(ctx: CanvasRenderingContext2D, st: PracticeState, since: number): void {
+function drawShape(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, since: number): void {
   // While you aim, your trace lingers faintly so you can see how it went.
-  if (since < 3) drawLastTrace(ctx, st, 0.5 * (1 - since / 3));
+  if (since < 3) drawLastTrace(ctx, v, st, 0.5 * (1 - since / 3), false);
   if (!st.drawing || !st.held) return;
   const color = SCHOOL_COLORS[st.held.spell.school];
   ctx.lineCap = 'round';
@@ -406,10 +466,17 @@ export function headline(st: PracticeState): { title: string; detail: string; co
     const schools = new Set(alive.map((s) => s.school));
     if (schools.size > 1) return { title: st.reminding ? 'Draw a school’s mark' : 'Drawing…', detail: st.reminding ? 'Start from where you’re holding' : 'Hold still to see the school marks', color: COLORS.ink };
     const title = locked ? locked.name : SCHOOL_NAMES[alive[0]!.school];
-    return { title, detail: locked ? 'Keep going and lift at the end' : alive.map((s) => s.name).join(' · '), color: locked ? SCHOOL_COLORS[locked.school] : COLORS.ink };
+    const color = locked ? SCHOOL_COLORS[locked.school] : COLORS.ink;
+    const f = st.following;
+    if (f && f.drift >= TUNING.coach.driftOff) return { title, detail: 'Drifting off the guide: ease back on', color };
+    if (f) {
+      const k = joinFractions(f.sigil).filter((j) => f.at >= j).length;
+      return { title, detail: `${k + 1} of ${f.sigil.pieces.length}: ${pieceName(f.sigil.pieces[k]!)}`, color };
+    }
+    return { title, detail: locked ? 'Keep going and lift at the end' : alive.map((s) => s.name).join(' · '), color };
   }
   if (st.message) return st.message;
-  return { title: 'Draw a spell', detail: 'Start with a school’s mark, or hold to see them', color: COLORS.ink };
+  return { title: st.focus.name, detail: 'Follow the dot. Tap for another spell', color: SCHOOL_COLORS[st.focus.school] };
 }
 
 /** Draws the practice yard in logical units. `now` is in milliseconds, on the same clock as the state's `lastAt`. */
@@ -423,7 +490,7 @@ export function drawPractice(ctx: CanvasRenderingContext2D, v: View, st: Practic
   if (st.fx.shake > 0) ctx.translate(Math.sin(now * 0.09) * st.fx.shake, Math.cos(now * 0.11) * st.fx.shake);
   drawYard(ctx, st, now, st.phase === 'shape' ? 1 : st.drawing ? 0.25 : 0.45);
   if (st.phase === 'select') drawSelect(ctx, v, st, L, now, since);
-  else drawShape(ctx, st, since);
+  else drawShape(ctx, v, st, since);
   drawFx(ctx, st.fx, v.width, v.height);
   ctx.restore();
 
@@ -440,4 +507,5 @@ export function drawPractice(ctx: CanvasRenderingContext2D, v: View, st: Practic
   text(ctx, `v${version}`, v.width - 10, v.height - 12, '11px system-ui, sans-serif', COLORS.faint, 'right');
   if (st.streak > 1) text(ctx, `Streak ${st.streak}`, 10, v.height - 12, '11px system-ui, sans-serif', COLORS.faint, 'left');
   if (st.phase === 'shape' && !st.drawing) text(ctx, 'Tap to let it go', mid, v.height - 12, '11px system-ui, sans-serif', COLORS.faint);
+  else if (st.phase === 'select' && !st.drawing && st.message && st.last) text(ctx, scoreLine(st.last.score), mid, v.height - 30, '11px system-ui, sans-serif', COLORS.faint);
 }

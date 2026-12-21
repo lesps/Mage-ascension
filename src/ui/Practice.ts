@@ -1,3 +1,4 @@
+import { coach, Coaching, follow, Following, joinFractions } from '../core/Coach';
 import { readShape } from '../core/Shape';
 import { Selector } from '../core/Select';
 import { School, Sigil, SIGILS } from '../core/Sigils';
@@ -60,8 +61,8 @@ export class PracticeState {
   selector: Selector;
   readonly yard = new Yard();
   fx: Fx = emptyFx();
-  /** The last scored trace and its sigil, and when it or its spell was last released (on the clock `now` uses). */
-  last: { sigil: Sigil; score: TraceScore } | null = null;
+  /** The last scored trace, its sigil and its coaching, and when it or its spell was last released (on the clock `now` uses). */
+  last: { sigil: Sigil; score: TraceScore; coach: Coaching } | null = null;
   lastAt = -Infinity;
   /** Whether the screen should still show the last trace: until its spell is cast. */
   traceShown = false;
@@ -76,6 +77,16 @@ export class PracticeState {
   /** How long the finger has held still since it went down, and whether the school marks are floating as a reminder. */
   still = 0;
   reminding = false;
+  /** The spell being learned: the walkthrough shows it when idle. The last one tried, or the next one on a tap. */
+  focusIndex = 0;
+  /** Once the school is clear: the sigil the stroke is following, how far along it is and how far it has drifted. */
+  following: (Following & { sigil: Sigil }) | null = null;
+  /** The live drift when each point of the stroke was drawn, for colouring it as it goes. */
+  drifts: number[] = [];
+  /** Joins passed on the guide while it was followed closely; each one ticks. Counts up for the whole session. */
+  ticks = 0;
+  private passed = 0;
+  private followedAt = 0;
 
   constructor(readonly known: Sigil[] = SIGILS) {
     this.selector = new Selector(known, practiceLayout(this.view).unit);
@@ -89,6 +100,10 @@ export class PracticeState {
     this.yard.place(L.field.x, L.field.y, L.field.width, L.field.height);
   }
 
+  get focus(): Sigil {
+    return this.known[this.focusIndex % this.known.length]!;
+  }
+
   /** The schools the known sigils belong to, in order: what the reminder shows. */
   get schools(): School[] {
     return [...new Set(this.known.map((s) => s.school))];
@@ -100,6 +115,10 @@ export class PracticeState {
     this.idle = 0;
     this.still = 0;
     this.reminding = false;
+    this.following = null;
+    this.drifts = [0];
+    this.passed = 0;
+    this.followedAt = 0;
     if (this.phase === 'select') this.selector.reset();
   }
 
@@ -114,11 +133,36 @@ export class PracticeState {
     const q = this.stroke[this.stroke.length - 1];
     if (q && Math.hypot(p.x - q.x, p.y - q.y) < 0.5) return;
     this.stroke.push(p);
-    if (this.phase === 'select') this.selector.feed(this.stroke);
+    if (this.phase === 'select') {
+      this.selector.feed(this.stroke);
+      this.followStroke();
+    }
+    this.drifts.push(this.following?.drift ?? 0);
+  }
+
+  /** Once only one school is left, follows the best-fitting sigil so the screen can show where you are and where you drifted. */
+  private followStroke(): void {
+    const alive = this.selector.alive;
+    if (new Set(alive.map((s) => s.school)).size !== 1) return;
+    const drawn = pathLength(this.stroke);
+    if (drawn - this.followedAt < TUNING.select.step) return;
+    this.followedAt = drawn;
+    const err = (s: Sigil) => this.selector.errors.get(s.id) ?? Infinity;
+    const sigil = this.selector.locked ?? alive.reduce((a, b) => (err(b) < err(a) ? b : a));
+    const f = follow(this.stroke, sigil, this.selector.unit);
+    this.following = f && { ...f, sigil };
+    if (!f) return;
+    const joins = joinFractions(sigil);
+    while (this.passed < joins.length && f.at >= joins[this.passed]!) {
+      this.passed++;
+      if (f.drift < TUNING.coach.driftOff) this.ticks++;
+    }
   }
 
   cancel(): void {
     this.stroke = [];
+    this.drifts = [];
+    this.following = null;
     this.drawing = false;
     this.reminding = false;
     this.selector.reset();
@@ -135,12 +179,21 @@ export class PracticeState {
   private releaseTrace(stroke: TimedPt[], rng: Rng, now: number) {
     const picked = this.selector.resolve(stroke);
     if (!picked) {
+      // A tap moves the walkthrough on to the next spell.
+      if (pathLength(stroke) < TUNING.coach.tapBelow) {
+        this.focusIndex = (this.focusIndex + 1) % this.known.length;
+        this.message = null;
+        this.traceShown = false;
+        this.idle = 0;
+      }
       this.stroke = [];
       return null;
     }
     const { sigil, score } = picked;
     const spell = spellOf(sigil);
-    this.last = picked;
+    const c = coach(sigil, stroke, score);
+    this.last = { ...picked, coach: c };
+    this.focusIndex = this.known.indexOf(sigil);
     this.lastAt = now;
     this.traceShown = true;
     this.tries++;
@@ -152,7 +205,7 @@ export class PracticeState {
     const off = { x: stroke[0]!.x - toGuide(L, sigil.points[0]!).x, y: stroke[0]!.y - toGuide(L, sigil.points[0]!).y };
     spawnCast(this.fx, score.outcome, { x: centre.x + off.x, y: centre.y + off.y }, Math.min(1.2, ((box.maxY - box.minY) * L.unit) / 240), rng);
     if (!landed) {
-      this.message = { title: `${OUTCOME_WORDS[score.outcome]}: ${spell.name}`, detail: scoreLine(score), color: OUTCOME_COLORS[score.outcome] };
+      this.message = { title: `${OUTCOME_WORDS[score.outcome]}: ${spell.name}`, detail: c.hint, color: OUTCOME_COLORS[score.outcome] };
       return score.outcome;
     }
     this.held = { spell, score };
@@ -191,7 +244,7 @@ export class PracticeState {
     this.phase = 'select';
     this.lastAt = now;
     this.traceShown = false;
-    this.message = { title: res.text, detail: scoreLine(score), color: OUTCOME_COLORS[score.outcome] };
+    this.message = { title: res.text, detail: this.last?.coach.hint ?? scoreLine(score), color: OUTCOME_COLORS[score.outcome] };
     return 'cast' as const;
   }
 

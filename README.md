@@ -30,7 +30,23 @@ Fireball. A spell that casts is then held, and the second stroke places it: a li
 another, which then share damage), or a circle for Fireball (everything inside), Shield (a ward
 that soaks damage) and Dispel Magic (ends wards and bonds). A tap lets a held spell go. Damage
 rolls the SRD dice (1d10, 8d6) times the trace's power, and the dummies show numbers, flinch,
-burn and crackle. When idle, a dot traces each sigil in turn at its par speed.
+burn and crackle.
+
+Learning a sigil is guided piece by piece:
+
+- **Walkthrough:** when idle, the yard shows the spell you're learning with its pieces numbered (the
+  school's mark, then each glyph). A dot runs each piece at par speed and waits at every join, and
+  the piece it's on is bright with its arrows and its name. A tap shows the next spell; casting a
+  spell makes it the one you're learning.
+- **While you draw:** once the school is clear, the headline says which piece you're on ("2 of 3:
+  Flame"), the joins on the guide fill in as you pass them with a soft tick sound (and a buzz on
+  Android), a pace dot runs at par from when you set off, and your stroke turns orange then red
+  where it drifts from the guide, with a warning at the top.
+- **After a try:** your trace is coloured piece by piece with each piece's score, the weakest is
+  named, and the headline gives one thing to try next (slow down through a piece, follow its arrows,
+  draw quicker, or tighten a piece to overchannel). The walkthrough then highlights the weakest
+  piece. Per-piece scores cut the stroke where it reaches each join, so a piece drawn too long
+  doesn't push its error onto the next; the cast itself is still scored on the whole stroke.
 
 All eight schools have their marks designed already (each starts off in its own direction and has
 its own curved shape), so schools added later can't make an early mark ambiguous.
@@ -60,13 +76,14 @@ npm run icons      # redraw the app icons in public/icons/
 
 - `src/main.ts` starts the app and registers the service worker.
 - `src/ui/App.ts` owns the canvas: sizing for the screen's pixel density and safe area, touch input
-  (one tracing finger, coalesced points), the frame loop, and when a waiting update reloads.
+  (one tracing finger, coalesced points), the tick sound at joins, the frame loop, and when a waiting
+  update reloads.
 - `src/ui/Practice.ts` holds the practice yard's state with no DOM: the two-step cast (trace, then
   shape), the held spell, the last score, effects, the yard and the streak.
 - `src/ui/Updates.ts` holds a downloaded update until the app says the moment is calm.
 - `src/render/Viewport.ts` maps the screen to logical units (the short side is always 360).
 - `src/render/Practice.ts` lays out and draws the yard: dummies, the school openings, the branches
-  that narrow as you draw, the idle demo, your strokes and the text.
+  that narrow as you draw, the walkthrough, your strokes coloured by drift and score, and the text.
 - `src/render/Effects.ts` holds cast effects as plain data (particles, rings, bolts, lightning arcs,
   floating numbers, flash, shake), steps them and draws them.
 - `src/meta/Store.ts` wraps localStorage (keys prefixed `mage:`) so it never throws.
@@ -77,11 +94,13 @@ npm run icons      # redraw the app icons in public/icons/
     (`matchShape`) and scores the spell from that (`scoreSpell`: speed, outcome, power).
   - `Sigils.ts` defines glyphs (one stroke each in its own box from -1 to 1) and builds each
     spell's sigil from its school's opening plus a chain of glyphs, laid out in one shared frame.
+  - `Coach.ts` names each piece, scores a trace piece by piece with a next-try hint, follows a
+    stroke as it's drawn (how far along and how far it drifted), and times the walkthrough.
   - `Select.ts` builds the selection tree from the glyph chains and narrows the known sigils as a
     stroke grows (`Selector`).
   - `Shape.ts` reads the second stroke as a line, a circle or a scribble.
   - `Spells.ts` gives each sigil its spell: SRD name and level, the shape it takes and its effect.
   - `Yard.ts` is the practice yard's rules: dummies, damage, wards, bonds, dispelling, bolts in flight.
-  - `Tuning.ts` holds every scoring, selection and shape threshold.
+  - `Tuning.ts` holds every scoring, selection, coaching and shape threshold.
 - `test/` holds the tests (`traceKit.ts` makes synthetic finger traces, `canvasStub.ts` records drawn
   text, `seeded.ts` is a seeded random source); `scripts/make-icons.mjs` draws the icons.
