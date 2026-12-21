@@ -17,8 +17,10 @@ design lives in the Claude Doc "Mage progression roguelike: design"; work goes m
   is its school's opening plus a chain of glyphs. Each glyph is one stroke in its own box from -1 to 1
   (y down, direction matters) with its entry and exit directions, smooth curves inside and
   straight at both ends. Every join turns 60 degrees or more,
-  and branches out of one node of the selection tree must differ within their first third (tests check
-  both). A spell that contains another starts with its chain (Fireball starts with Fire Bolt).
+  and branches out of one node of the selection tree must differ within their first third and not
+  cross in their first half, with four choices or fewer per join (tests check all of these). The
+  first glyph after a school's mark names the element. A spell that contains another starts with its
+  chain (Fireball starts with Fire Bolt).
 - Keep each point's timestamp (`TimedPt`) through selection and scoring.
 - Effects take a random source (`Rng`) so tests can seed them.
 - Draw in logical units from `src/render/Viewport.ts`: the short side of the screen is 360 units in

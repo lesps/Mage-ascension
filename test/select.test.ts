@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
-import { FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, Sigil, SIGILS } from '../src/core/Sigils';
-import { Selector } from '../src/core/Select';
-import { pathLength, TimedPt } from '../src/core/Trace';
+import { EVOCATION_OPENING, FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
+import { selectionTree, Selector, sharedPath } from '../src/core/Select';
+import { TUNING } from '../src/core/Tuning';
+import { pathLength, scoreTrace, TimedPt } from '../src/core/Trace';
 import { traceOf, TraceOpts } from './traceKit';
 import { RUNS } from './props';
 
@@ -113,5 +114,86 @@ describe('picking a spell by drawing it', () => {
 
   it('only lets a lightning stroke cast Lightning Bolt', () => {
     expect(draw(LIGHTNING_BOLT, { wobble: 0.03, phase: 2 }).picked?.sigil).toBe(LIGHTNING_BOLT);
+  });
+});
+
+describe('the path the stroke follows while spells share it', () => {
+  const tree = selectionTree(SIGILS);
+  const evocation = SIGILS.filter((s) => s.school === 'evocation');
+
+  it('is the school’s mark while every Evocation spell is in the running, with the choices after it', () => {
+    const sh = sharedPath(tree, evocation)!;
+    expect(sh.sigil.pieces.map((p) => p.glyph)).toEqual([EVOCATION_OPENING]);
+    expect(sh.ends).toBeNull();
+    expect(sh.node.branches.map((b) => b.glyph.id).sort()).toEqual(['flame', 'zigzag']);
+  });
+
+  it('is Fire Bolt, the shortest spell still in the running, while Fire Bolt and Fireball share the flame', () => {
+    const sh = sharedPath(tree, [FIRE_BOLT, FIREBALL])!;
+    expect(sh.sigil).toBe(FIRE_BOLT);
+    expect(sh.ends).toBe(FIRE_BOLT);
+    expect(sh.node.branches.map((b) => b.glyph.id)).toEqual(['burst']);
+  });
+
+  it('is the whole spell once only one is left, and nothing before the school is clear', () => {
+    expect(sharedPath(tree, [FIREBALL])!.sigil).toBe(FIREBALL);
+    expect(sharedPath(tree, [LIGHTNING_BOLT])!.sigil).toBe(LIGHTNING_BOLT);
+    expect(sharedPath(tree, SIGILS)).toBeNull();
+    expect(sharedPath(tree, [FIRE_BOLT, SHIELD])).toBeNull();
+  });
+
+  it('only ever moves on to a longer path as spells drop out, never back', () => {
+    for (const s of SIGILS) {
+      const sel = new Selector(SIGILS, UNIT);
+      const stroke = traceOf(s, { size: heightOf(s) * UNIT, count: 160, wobble: 0.02 });
+      const seen: Sigil[] = [];
+      for (let i = 2; i <= stroke.length; i++) {
+        sel.feed(stroke.slice(0, i));
+        const sh = sharedPath(tree, sel.alive);
+        if (sh && seen[seen.length - 1] !== sh.sigil) seen.push(sh.sigil);
+      }
+      for (let i = 1; i < seen.length; i++) expect(pathLength(seen[i]!.points)).toBeGreaterThan(pathLength(seen[i - 1]!.points));
+      expect(seen.length, s.id).toBeLessThanOrEqual(3);
+    }
+  });
+});
+
+describe('lifting partway through a piece', () => {
+  /** Fireball drawn through the flame and `f` of the way round its loop, then lifted. */
+  function abandoned(f: number): TimedPt[] {
+    const loop = FIREBALL.pieces[2]!;
+    const pts = FIREBALL.points.slice(0, loop.from + Math.round((loop.to - loop.from) * f) + 1);
+    return traceOf({ ...FIREBALL, points: pts }, { size: heightOf({ ...FIREBALL, points: pts } as Sigil) * UNIT, seconds: FIRE_BOLT.parSeconds, count: 160 });
+  }
+
+  it('casts the Fire Bolt you finished when you stop partway round Fireball’s loop, at reduced power', () => {
+    for (const f of [0.25, 0.5, 0.7]) {
+      const stroke = abandoned(f);
+      const sel = new Selector(SIGILS, UNIT);
+      for (let i = 2; i <= stroke.length; i++) sel.feed(stroke.slice(0, i));
+      const picked = sel.resolve(stroke)!;
+      expect(picked.sigil, `${f}`).toBe(FIRE_BOLT);
+      expect(['clean', 'overchannel']).toContain(picked.score.outcome);
+      expect(picked.unfinished).toBe(FIREBALL);
+      expect(picked.stroke.length).toBeLessThan(stroke.length);
+      const whole = scoreTrace(picked.stroke, FIRE_BOLT)!;
+      expect(picked.score.power).toBeCloseTo(whole.power * TUNING.select.unfinishedPower, 6);
+    }
+  });
+
+  it('still casts a finished Fireball as Fireball, and a finished Fire Bolt as Fire Bolt at full power', () => {
+    const fb = draw(FIREBALL).picked!;
+    expect(fb.sigil).toBe(FIREBALL);
+    expect(fb.unfinished).toBeNull();
+    const bolt = draw(FIRE_BOLT).picked!;
+    expect(bolt.unfinished).toBeNull();
+  });
+
+  it('doesn’t rescue a stroke that never finished Fire Bolt either', () => {
+    const half = traceOf({ ...FIRE_BOLT, points: FIRE_BOLT.points.slice(0, Math.round(FIRE_BOLT.points.length * 0.45)) }, { count: 100 });
+    const sel = new Selector(SIGILS, UNIT);
+    for (let i = 2; i <= half.length; i++) sel.feed(half.slice(0, i));
+    const picked = sel.resolve(half);
+    expect(picked === null || picked.unfinished === null).toBe(true);
   });
 });

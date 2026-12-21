@@ -12,8 +12,8 @@ Milestone 3 of 8, selecting and shaping. The app opens on a practice yard with f
 dummies and six spells in two schools. Every spell starts with its school's mark, drawn anywhere:
 
 - **Evocation** (orange), a flick: up, curling over to the right and down. Then Fire Bolt (a
-  flame), Lightning Bolt (a swoop up and to the right) or Fireball (the flame, then one loop round
-  its top).
+  flame), Lightning Bolt (a bolt out to the right and up beside where the flame would be) or
+  Fireball (the flame, then one loop round its top).
 - **Abjuration** (blue), a ward's curve: down, rounding off to the right. Then Shield (a rounded
   shield), Warding Bond (a figure of eight) or Dispel Magic (a slash that curls into a crook).
 
@@ -22,10 +22,15 @@ Bolt's flame is milestone 2's with its tip and base rounded.
 
 Hold your finger still for a moment and the open schools' marks float above it as a reminder; draw
 from that same press, and the hold doesn't count against your speed. Once the mark shows the
-school, faint branches show only that school's spells that still fit, with their names, until one
-remains. Lifting scores the stroke as in milestone 2 (backfire, fizzle, clean cast or overchannel).
-Fire Bolt sits inside Fireball: lift after the flame for Fire Bolt, or carry on into the loop for
-Fireball. A spell that casts is then held, and the second stroke places it: a line for Fire Bolt
+school, the screen shows the path the spells still in the running share, in full, and each choice
+only where it splits off: a short stub labelled with the spells it leads to. After the Evocation
+mark that's the flame (Fire Bolt, Fireball) or the bolt (Lightning Bolt); after the flame, a ring
+marks lifting for Fire Bolt and a stub marks the loop for Fireball. The path only changes as spells
+drop out, so it never flips back and forth. Pause at a join for a third of a second and the choices
+float above your finger. A spell's whole guide shows once it's the only one left. Lifting scores
+the stroke as in milestone 2 (backfire, fizzle, clean cast or overchannel). Fire Bolt sits inside
+Fireball: lift after the flame for Fire Bolt, or carry on into the loop for Fireball. Stopping
+partway round the loop casts the Fire Bolt you finished, at 80% power. A spell that casts is then held, and the second stroke places it: a line for Fire Bolt
 (first dummy hit), Lightning Bolt (every dummy along it) and Warding Bond (from one dummy to
 another, which then share damage), or a circle for Fireball (everything inside), Shield (a ward
 that soaks damage) and Dispel Magic (ends wards and bonds). A tap lets a held spell go. Damage
@@ -96,8 +101,10 @@ npm run icons      # redraw the app icons in public/icons/
     spell's sigil from its school's opening plus a chain of glyphs, laid out in one shared frame.
   - `Coach.ts` names each piece, scores a trace piece by piece with a next-try hint, follows a
     stroke as it's drawn (how far along and how far it drifted), and times the walkthrough.
-  - `Select.ts` builds the selection tree from the glyph chains and narrows the known sigils as a
-    stroke grows (`Selector`).
+  - `Select.ts` builds the selection tree from the glyph chains, narrows the known sigils as a
+    stroke grows (`Selector`), finds the path the spells still in the running share
+    (`sharedPath`), and at lift casts the spell you finished if you stopped partway into the next
+    piece.
   - `Shape.ts` reads the second stroke as a line, a circle or a scribble.
   - `Spells.ts` gives each sigil its spell: SRD name and level, the shape it takes and its effect.
   - `Yard.ts` is the practice yard's rules: dummies, damage, wards, bonds, dispelling, bolts in flight.

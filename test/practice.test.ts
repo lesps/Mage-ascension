@@ -3,7 +3,7 @@ import * as fc from 'fast-check';
 import { drawPractice, FRAME, headline, practiceLayout, reminderSpots, toGuide } from '../src/render/Practice';
 import { fitView, View } from '../src/render/Viewport';
 import { FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
-import { resample, TimedPt } from '../src/core/Trace';
+import { pathLength, resample, TimedPt } from '../src/core/Trace';
 import { PracticeState } from '../src/ui/Practice';
 import { stubCanvas, textEdges, fontSize } from './canvasStub';
 import { seeded } from './seeded';
@@ -180,6 +180,11 @@ describe('learning a sigil', () => {
     st.release(seeded(1), 0);
     expect(st.focus).toBe(st.last!.sigil);
     expect(st.message).not.toBeNull();
+    if (st.phase === 'shape') {
+      // A rough Fireball can still cast the Fire Bolt inside it: let that go first.
+      st.down({ x: 100, y: 500, t: 0 });
+      st.release(seeded(1), 0);
+    }
     st.down({ x: 100, y: 500, t: 0 });
     st.release(seeded(1), 0);
     expect(st.message).toBeNull();
@@ -218,7 +223,7 @@ describe('learning a sigil', () => {
     expect(st.ticks).toBe(2);
     expect(st.following!.at).toBeGreaterThan(0.9);
     expect(pieceAt).toContain('3 of 3: Loop');
-    expect(pieceAt.some((d) => d.startsWith('2 of 3'))).toBe(true);
+    expect(pieceAt).toContain('Flame: lift for Fire Bolt, or go on for Fireball');
     expect(st.drifts).toHaveLength(st.stroke.length);
     expect(Math.max(...st.drifts)).toBeLessThan(0.12);
   });
@@ -233,6 +238,76 @@ describe('learning a sigil', () => {
     for (let i = 1; i <= 40; i++) st.move({ x: last.x - i * 5, y: last.y + i * 2, t: last.t + i * 10 });
     expect(st.following!.drift).toBeGreaterThan(TUNING.coach.driftOff);
     expect(headline(st).detail).toMatch(/drift/i);
+  });
+});
+
+describe('choosing a spell within a school', () => {
+  /** Traces `sigil` over its guide up to `upTo` of its stroke, a point at a time. */
+  function partial(st: PracticeState, sigil: Sigil, upTo: number, count = 200): TimedPt[] {
+    const L = practiceLayout(st.view);
+    const pts = resample(sigil.points, count).map((p, i) => ({ ...toGuide(L, p), t: 1000 + i * 10 }));
+    const n = Math.round(upTo * (count - 1)) + 1;
+    st.down(pts[0]!);
+    for (const p of pts.slice(1, n)) st.move(p);
+    return pts.slice(0, n);
+  }
+
+  it('follows the path the spells still share, switching only as spells drop out, never back', () => {
+    for (const s of SIGILS) {
+      const st = state();
+      const L = practiceLayout(st.view);
+      const pts = resample(s.points, 200).map((p, i) => ({ ...toGuide(L, p), t: 1000 + i * 10 }));
+      st.down(pts[0]!);
+      const seen: Sigil[] = [];
+      for (const p of pts.slice(1)) {
+        st.move(p);
+        const f = st.following?.sigil;
+        if (f && seen[seen.length - 1] !== f) seen.push(f);
+      }
+      expect(new Set(seen).size, s.id).toBe(seen.length);
+      expect(seen.length, s.id).toBeLessThanOrEqual(3);
+      expect(seen[seen.length - 1], s.id).toBe(s);
+      if (s === LIGHTNING_BOLT) expect(seen.some((x) => x === FIRE_BOLT || x === FIREBALL)).toBe(false);
+    }
+  });
+
+  it('offers each choice where it splits off: the two branches after the mark, then lift or loop after the flame', () => {
+    const st = state();
+    partial(st, FIREBALL, 0.05);
+    expect(st.choices.map((c) => c.label)).toEqual(['Fire Bolt · Fireball', 'Lightning Bolt']);
+    partial(st, FIREBALL, 0.45);
+    expect(st.choices.map((c) => c.label)).toEqual(['Lift: Fire Bolt', 'Fireball']);
+    expect(st.choices[0]!.branch).toBeNull();
+    expect(st.choices[1]!.branch!.glyph.id).toBe('burst');
+  });
+
+  it('floats the choices when you pause at a join, and not partway through a piece', () => {
+    const st = state();
+    const fb = FIRE_BOLT;
+    // Fire Bolt's flame ends where Fireball's loop would start.
+    partial(st, FIREBALL, pathLength(fb.points) / pathLength(FIREBALL.points));
+    st.step(0.2, seeded(1));
+    expect(st.choosing).toBe(false);
+    st.step(0.3, seeded(1));
+    expect(st.choosing).toBe(true);
+    const last = st.stroke[st.stroke.length - 1]!;
+    st.move({ x: last.x + 20, y: last.y - 20, t: last.t + 100 });
+    expect(st.choosing).toBe(false);
+
+    const mid = state();
+    partial(mid, FIREBALL, 0.25);
+    mid.step(0.6, seeded(1));
+    expect(mid.choosing).toBe(false);
+  });
+
+  it('casts the Fire Bolt you finished when you stop partway round Fireball’s loop', () => {
+    const st = state();
+    const pts = partial(st, FIREBALL, 0.82);
+    void pts;
+    const r = st.release(seeded(1), 0);
+    expect(['clean', 'overchannel']).toContain(r);
+    expect(st.held?.spell.sigil).toBe(FIRE_BOLT);
+    expect(headline(st).title).toMatch(/Fireball unfinished/);
   });
 });
 
