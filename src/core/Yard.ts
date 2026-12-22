@@ -10,6 +10,10 @@ export const DUMMY_RADIUS = 16;
 const BEAM_HALF = 7;
 /** How fast a bolt flies, in logical units per second. */
 const BOLT_SPEED = 900;
+/** How fast Fireball streaks from your mage to where it bursts, in logical units per second. */
+const STREAK_SPEED = 700;
+/** Where your mage stands, as fractions of the field: bottom centre, below the dummies. */
+const MAGE_SPOT: [number, number] = [0.5, 0.88];
 /** How long wards and bonds last, in seconds. */
 const LASTS = 30;
 
@@ -45,7 +49,7 @@ export type YardEvent =
 export type CastVisual =
   | { kind: 'bolt'; from: Pt; to: Pt; hit: boolean; seconds: number }
   | { kind: 'beam'; from: Pt; to: Pt }
-  | { kind: 'blast'; center: Pt; radius: number }
+  | { kind: 'blast'; center: Pt; radius: number; from?: Pt; seconds?: number }
   | { kind: 'ward'; center: Pt; radius: number }
   | { kind: 'bond'; from: Pt; to: Pt }
   | { kind: 'dispel'; center: Pt; radius: number };
@@ -86,10 +90,13 @@ export class Yard {
   private pending: { in: number; dummy: number; amount: number; element: 'fire' | 'lightning' }[] = [];
   /** The field, in logical units. */
   bounds = { x: 0, y: 0, width: 360, height: 640 };
+  /** Where your mage stands: projectiles fly from here. */
+  mage: Pt = { x: 180, y: 560 };
 
   /** Lays the dummies out on a field; keeps what is on them if they already stand. */
   place(x: number, y: number, width: number, height: number): void {
     this.bounds = { x, y, width, height };
+    this.mage = { x: x + MAGE_SPOT[0] * width, y: y + MAGE_SPOT[1] * height };
     SPOTS.forEach(([fx, fy], id) => {
       const at = { x: x + fx * width, y: y + fy * height };
       const d = this.dummies[id];
@@ -176,11 +183,23 @@ export class Yard {
     return true;
   }
 
+  /** What a line-shaped bolt or beam would hit if cast now: the dummies in order, and where it stops. */
+  preview(spell: Spell, line: Shape): { to: Pt; hits: number[] } {
+    if (line.kind !== 'line') return { to: { x: 0, y: 0 }, hits: [] };
+    const { from, to } = line;
+    const along = this.along(from, to);
+    if (spell.effect.kind === 'bolt') {
+      const hit = along[0];
+      return hit ? { to: { x: hit.d.x, y: hit.d.y }, hits: [hit.d.id] } : { to: this.edge(from, to), hits: [] };
+    }
+    return { to: this.edge(from, to), hits: spell.effect.kind === 'beam' ? along.map((h) => h.d.id) : [] };
+  }
+
   /**
    * Casts `spell` with the shape drawn for it, at `power` times its written strength (from the
    * trace). The shape must already be the spell's form.
    */
-  cast(spell: Spell, shape: Shape, power: number, rng: Rng): CastResult {
+  cast(spell: Spell, shape: Shape, power: number, rng: Rng, opts: { from?: Pt } = {}): CastResult {
     const e = spell.effect;
     const name = spell.name;
     if (shape.kind === 'line') {
@@ -219,10 +238,16 @@ export class Yard {
       if (e.kind === 'blast') {
         const radius = Math.min(shape.radius, e.maxRadius);
         const caught = this.inside(center, radius);
-        const visual = { kind: 'blast' as const, center, radius };
+        // Cast from your mage, it streaks there first and bursts when it arrives.
+        const from = opts.from;
+        const seconds = from ? Math.hypot(center.x - from.x, center.y - from.y) / STREAK_SPEED : 0;
+        const visual = { kind: 'blast' as const, center, radius, ...(from ? { from, seconds } : {}) };
         if (!caught.length) return { landed: true, text: `${name} hits nothing`, visual };
         const amount = Math.max(1, Math.round(roll(e.dice, rng) * power));
-        for (const d of caught) this.hurt(d.id, amount, e.element);
+        for (const d of caught) {
+          if (seconds > 0) this.pending.push({ in: seconds, dummy: d.id, amount, element: e.element });
+          else this.hurt(d.id, amount, e.element);
+        }
         return { landed: true, text: `${name} hits ${dummies(caught.length)} for ${amount}`, visual };
       }
       if (e.kind === 'ward') {

@@ -30,12 +30,16 @@ drop out, so it never flips back and forth. Pause at a join for a third of a sec
 float above your finger. A spell's whole guide shows once it's the only one left. Lifting scores
 the stroke as in milestone 2 (backfire, fizzle, clean cast or overchannel). Fire Bolt sits inside
 Fireball: lift after the flame for Fire Bolt, or carry on into the loop for Fireball. Stopping
-partway round the loop casts the Fire Bolt you finished, at 80% power. A spell that casts is then held, and the second stroke places it: a line for Fire Bolt
-(first dummy hit), Lightning Bolt (every dummy along it) and Warding Bond (from one dummy to
-another, which then share damage), or a circle for Fireball (everything inside), Shield (a ward
-that soaks damage) and Dispel Magic (ends wards and bonds). A tap lets a held spell go. Damage
-rolls the SRD dice (1d10, 8d6) times the trace's power, and the dummies show numbers, flinch,
-burn and crackle.
+partway round the loop casts the Fire Bolt you finished, at 80% power. A spell that casts is then held: it glows at the tip of your mage's staff (your mage stands at the
+bottom of the yard). Projectiles are aimed from your mage: for Fire Bolt (first dummy in its way)
+and Lightning Bolt (every dummy along it), touch where to aim and a dashed line runs from the
+staff, with a turning reticle on every dummy it would hit; drag to adjust and lift to fire, or just
+tap a dummy. Firing kicks your mage back with a burst of sparks. Lifting on your mage lets the
+spell go. The other spells are still shaped where they land: a line from one dummy to another for
+Warding Bond (they then share damage), or a circle for Fireball (everything inside; it streaks
+from your staff and bursts when it arrives), Shield (a ward that soaks damage) and Dispel Magic
+(ends wards and bonds), where a tap lets the spell go. Damage rolls the SRD dice (1d10, 8d6) times
+the trace's power, and the dummies show numbers, flinch, burn and crackle.
 
 Learning a sigil is guided piece by piece:
 
@@ -84,7 +88,7 @@ npm run icons      # redraw the app icons in public/icons/
   (one tracing finger, coalesced points), the tick sound at joins, the frame loop, and when a waiting
   update reloads.
 - `src/ui/Practice.ts` holds the practice yard's state with no DOM: the two-step cast (trace, then
-  shape), the held spell, the last score, effects, the yard and the streak.
+  shape, or aim for projectiles), the held spell, the last score, effects, the yard and the streak.
 - `src/ui/Updates.ts` holds a downloaded update until the app says the moment is calm.
 - `src/render/Viewport.ts` maps the screen to logical units (the short side is always 360).
 - `src/render/Practice.ts` lays out and draws the yard: dummies, the school openings, the branches
@@ -107,7 +111,8 @@ npm run icons      # redraw the app icons in public/icons/
     piece.
   - `Shape.ts` reads the second stroke as a line, a circle or a scribble.
   - `Spells.ts` gives each sigil its spell: SRD name and level, the shape it takes and its effect.
-  - `Yard.ts` is the practice yard's rules: dummies, damage, wards, bonds, dispelling, bolts in flight.
+  - `Yard.ts` is the practice yard's rules: dummies, your mage's spot, what an aimed spell would hit,
+    damage, wards, bonds, dispelling, and bolts and Fireball streaks in flight.
   - `Tuning.ts` holds every scoring, selection, coaching and shape threshold.
 - `test/` holds the tests (`traceKit.ts` makes synthetic finger traces, `canvasStub.ts` records drawn
   text, `seeded.ts` is a seeded random source); `scripts/make-icons.mjs` draws the icons.

@@ -3,7 +3,7 @@ import { OPENINGS, School, Sigil, SIGILS } from '../core/Sigils';
 import { pathLength, Pt, resample } from '../core/Trace';
 import { TUNING } from '../core/Tuning';
 import { Dummy } from '../core/Yard';
-import { scoreLine, type PracticeState } from '../ui/Practice';
+import { scoreLine, staffTip, type PracticeState } from '../ui/Practice';
 import { drawFx } from './Effects';
 import { View } from './Viewport';
 
@@ -247,6 +247,145 @@ function drawYard(ctx: CanvasRenderingContext2D, st: PracticeState, now: number,
     }
   ctx.restore();
   for (const d of ds) drawDummy(ctx, d, now, dim);
+  drawMage(ctx, st, now, st.phase === 'shape' ? 1 : Math.max(dim, 0.6));
+}
+
+/**
+ * Your mage, seen from above: a shadow, a dark robe with a gold trim, a wide-brimmed hat and a
+ * staff held up to the right. While a spell is held, it glows at the staff's tip in the school's colour.
+ */
+function drawMage(ctx: CanvasRenderingContext2D, st: PracticeState, now: number, dim: number): void {
+  const m = { x: st.yard.mage.x + st.kick.x, y: st.yard.mage.y + st.kick.y };
+  const tip = staffTip(m);
+  ctx.save();
+  ctx.globalAlpha = dim;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.beginPath();
+  ctx.ellipse(m.x, m.y + 12, 15, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Staff, held in the right hand.
+  ctx.strokeStyle = COLORS.wood;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(m.x + 10, m.y + 12);
+  ctx.lineTo(tip.x, tip.y);
+  ctx.stroke();
+  // Robe, flaring to a gold hem.
+  ctx.fillStyle = '#3a2f6b';
+  ctx.beginPath();
+  ctx.moveTo(m.x - 7, m.y - 6);
+  ctx.lineTo(m.x + 7, m.y - 6);
+  ctx.lineTo(m.x + 12, m.y + 12);
+  ctx.lineTo(m.x - 12, m.y + 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#d9b45a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(m.x - 12, m.y + 12);
+  ctx.lineTo(m.x + 12, m.y + 12);
+  ctx.stroke();
+  // Hand on the staff, face, then a tall pointed hat with a gold band.
+  ctx.fillStyle = '#e8c9a0';
+  ctx.beginPath();
+  ctx.arc(m.x + 9, m.y + 2, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(m.x, m.y - 9, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#4a3d86';
+  ctx.beginPath();
+  ctx.moveTo(m.x - 9, m.y - 12);
+  ctx.lineTo(m.x + 9, m.y - 12);
+  ctx.lineTo(m.x - 4, m.y - 32);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(m.x, m.y - 12, 12, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#d9b45a';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(m.x - 8, m.y - 15);
+  ctx.lineTo(m.x + 7, m.y - 15);
+  ctx.stroke();
+  // The gem, glowing with a held spell.
+  const held = st.held ? SCHOOL_COLORS[st.held.spell.school] : null;
+  if (held) {
+    const pulse = 1 + 0.25 * Math.sin(now / 120);
+    const g = ctx.createRadialGradient(tip.x, tip.y, 0, tip.x, tip.y, 16 * pulse);
+    g.addColorStop(0, alpha(held, 0.9));
+    g.addColorStop(1, alpha(held, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(tip.x, tip.y, 16 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = held ?? '#9fd6ff';
+  ctx.beginPath();
+  ctx.arc(tip.x, tip.y, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Aiming a projectile: a dashed line runs from the staff to where it would stop, marching outward,
+ * and every dummy it would hit wears a turning reticle. A beam shows its whole width to the edge.
+ * With your finger on your mage, a ring says lifting there lets the spell go.
+ */
+function drawAim(ctx: CanvasRenderingContext2D, st: PracticeState, now: number): void {
+  const held = st.held!;
+  const color = SCHOOL_COLORS[held.spell.school];
+  const m = st.yard.mage;
+  const aim = st.aim;
+  if (!aim) {
+    ctx.strokeStyle = alpha(COLORS.ink, 0.7);
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 5]);
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, 30, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    return;
+  }
+  const tip = staffTip(m);
+  const power = Math.max(0.8, held.score.power);
+  ctx.lineCap = 'round';
+  if (held.spell.effect.kind === 'beam') {
+    ctx.strokeStyle = alpha(color, 0.12);
+    ctx.lineWidth = 26;
+    polyline(ctx, [tip, aim.to]);
+  }
+  ctx.strokeStyle = alpha(color, 0.85);
+  ctx.lineWidth = 2 + power;
+  ctx.setLineDash([8, 8]);
+  ctx.lineDashOffset = -now / 20;
+  polyline(ctx, [tip, aim.to]);
+  ctx.setLineDash([]);
+  ctx.lineDashOffset = 0;
+  // Where your finger is.
+  ctx.fillStyle = alpha(color, 0.35);
+  ctx.beginPath();
+  ctx.arc(aim.finger.x, aim.finger.y, 9, 0, Math.PI * 2);
+  ctx.fill();
+  aim.hits.forEach((id, k) => {
+    const d = st.yard.dummies[id]!;
+    const spin = now / 400 + id;
+    const r = 24 + 2 * Math.sin(now / 150);
+    ctx.strokeStyle = k === 0 ? color : alpha(color, 0.7);
+    ctx.lineWidth = k === 0 ? 3 : 2;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      const a = spin + (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(d.x + Math.cos(a) * (r - 6), d.y + Math.sin(a) * (r - 6));
+      ctx.lineTo(d.x + Math.cos(a) * (r + 6), d.y + Math.sin(a) * (r + 6));
+      ctx.stroke();
+    }
+  });
 }
 
 /** Where a frame point is drawn for the stroke being drawn: the guide placed so its start sits under the finger's first touch. */
@@ -543,10 +682,14 @@ function drawLastTrace(ctx: CanvasRenderingContext2D, v: View, st: PracticeState
   }
 }
 
-function drawShape(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, since: number): void {
+function drawShape(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, since: number, now: number): void {
   // While you aim, your trace lingers faintly so you can see how it went.
   if (since < 3) drawLastTrace(ctx, v, st, 0.5 * (1 - since / 3), false);
   if (!st.drawing || !st.held) return;
+  if (st.aiming) {
+    drawAim(ctx, st, now);
+    return;
+  }
   const color = SCHOOL_COLORS[st.held.spell.school];
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -595,7 +738,7 @@ export function drawPractice(ctx: CanvasRenderingContext2D, v: View, st: Practic
   if (st.fx.shake > 0) ctx.translate(Math.sin(now * 0.09) * st.fx.shake, Math.cos(now * 0.11) * st.fx.shake);
   drawYard(ctx, st, now, st.phase === 'shape' ? 1 : st.drawing ? 0.25 : 0.45);
   if (st.phase === 'select') drawSelect(ctx, v, st, L, now, since);
-  else drawShape(ctx, v, st, since);
+  else drawShape(ctx, v, st, since, now);
   drawFx(ctx, st.fx, v.width, v.height);
   ctx.restore();
 
@@ -611,6 +754,6 @@ export function drawPractice(ctx: CanvasRenderingContext2D, v: View, st: Practic
   ctx.fillStyle = COLORS.faint;
   text(ctx, `v${version}`, v.width - 10, v.height - 12, '11px system-ui, sans-serif', COLORS.faint, 'right');
   if (st.streak > 1) text(ctx, `Streak ${st.streak}`, 10, v.height - 12, '11px system-ui, sans-serif', COLORS.faint, 'left');
-  if (st.phase === 'shape' && !st.drawing) text(ctx, 'Tap to let it go', mid, v.height - 12, '11px system-ui, sans-serif', COLORS.faint);
+  if (st.phase === 'shape' && !st.drawing) text(ctx, st.aiming ? 'Tap your mage to let it go' : 'Tap to let it go', mid, v.height - 12, '11px system-ui, sans-serif', COLORS.faint);
   else if (st.phase === 'select' && !st.drawing && st.message && st.last) text(ctx, scoreLine(st.last.score), mid, v.height - 30, '11px system-ui, sans-serif', COLORS.faint);
 }

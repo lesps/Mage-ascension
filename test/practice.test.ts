@@ -36,6 +36,12 @@ function line(st: PracticeState, from: { x: number; y: number }, to: { x: number
   for (let i = 1; i <= 20; i++) st.move({ x: from.x + ((to.x - from.x) * i) / 20, y: from.y + ((to.y - from.y) * i) / 20, t: i * 10 });
 }
 
+/** Puts a finger down at `at` and drags it to `to` (or holds it there), as when aiming from your mage. */
+function aimAt(st: PracticeState, at: { x: number; y: number }, to = at): void {
+  st.down({ ...at, t: 0 });
+  for (let i = 1; i <= 10; i++) st.move({ x: at.x + ((to.x - at.x) * i) / 10, y: at.y + ((to.y - at.y) * i) / 10, t: i * 10 });
+}
+
 function circle(st: PracticeState, c: { x: number; y: number }, r: number): void {
   st.down({ x: c.x + r, y: c.y, t: 0 });
   for (let i = 1; i <= 40; i++) st.move({ x: c.x + r * Math.cos((i / 40) * 2 * Math.PI), y: c.y + r * Math.sin((i / 40) * 2 * Math.PI), t: i * 10 });
@@ -84,9 +90,9 @@ describe('casting in the practice yard', () => {
     expect(st.release(seeded(1), 0)).toBe('overchannel');
     expect(st.phase).toBe('shape');
     expect(st.held?.spell.name).toBe('Fire Bolt');
-    expect(headline(st).detail).toMatch(/line/);
+    expect(headline(st).detail).toMatch(/aim/i);
     const d = st.yard.dummies[3]!;
-    line(st, { x: d.x, y: d.y + 140 }, { x: d.x, y: d.y + 60 });
+    aimAt(st, d);
     expect(st.release(seeded(1), 100)).toBe('cast');
     expect(st.phase).toBe('select');
     for (let i = 0; i < 60; i++) st.step(1 / 60, seeded(i));
@@ -102,6 +108,9 @@ describe('casting in the practice yard', () => {
     const [a, b] = [st.yard.dummies[3]!, st.yard.dummies[4]!];
     circle(st, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, 70);
     expect(st.release(seeded(2), 100)).toBe('cast');
+    // It streaks from your mage first, then bursts.
+    expect(a.total).toBe(0);
+    for (let i = 0; i < 60; i++) st.step(1 / 60, seeded(i));
     expect(a.total).toBeGreaterThan(0);
     expect(b.total).toBe(a.total);
   });
@@ -238,6 +247,83 @@ describe('learning a sigil', () => {
     for (let i = 1; i <= 40; i++) st.move({ x: last.x - i * 5, y: last.y + i * 2, t: last.t + i * 10 });
     expect(st.following!.drift).toBeGreaterThan(TUNING.coach.driftOff);
     expect(headline(st).detail).toMatch(/drift/i);
+  });
+});
+
+describe('aiming projectiles from your mage', () => {
+  function holding(sigil: Sigil): PracticeState {
+    const st = state();
+    trace(st, sigil);
+    st.release(seeded(1), 0);
+    expect(st.held?.spell.sigil).toBe(sigil);
+    return st;
+  }
+
+  it('aims Fire Bolt from your mage at wherever your finger is, and fires from your mage when you lift', () => {
+    const st = holding(FIRE_BOLT);
+    const target = st.yard.dummies[1]!;
+    aimAt(st, { x: 40, y: 300 }, target);
+    expect(st.aim?.from).toEqual(st.yard.mage);
+    expect(st.aim?.hits).toEqual([1]);
+    expect(st.release(seeded(1), 100)).toBe('cast');
+    expect(st.fx.bolts).toHaveLength(1);
+    const b = st.fx.bolts[0]!;
+    expect(Math.hypot(b.x - st.yard.mage.x, b.y - st.yard.mage.y)).toBeLessThan(30);
+    for (let i = 0; i < 60; i++) st.step(1 / 60, seeded(i));
+    expect(target.total).toBeGreaterThan(0);
+    expect(st.yard.dummies.filter((d) => d.total > 0)).toHaveLength(1);
+  });
+
+  it('stops a bolt at the first dummy in its way', () => {
+    const st = holding(FIRE_BOLT);
+    const [far, near] = [st.yard.dummies[0]!, st.yard.dummies[3]!];
+    // From the mage, the left-hand top dummy sits behind the left of the close pair.
+    st.down({ x: far.x, y: far.y, t: 0 });
+    expect(st.aim?.hits).toEqual([3]);
+    st.release(seeded(1), 50);
+    for (let i = 0; i < 60; i++) st.step(1 / 60, seeded(i));
+    expect(near.total).toBeGreaterThan(0);
+    expect(far.total).toBe(0);
+  });
+
+  it('fires at once when you just tap a target', () => {
+    const st = holding(FIRE_BOLT);
+    const target = st.yard.dummies[1]!;
+    st.down({ x: target.x, y: target.y, t: 0 });
+    expect(st.aim?.hits).toEqual([1]);
+    expect(st.release(seeded(1), 50)).toBe('cast');
+    for (let i = 0; i < 60; i++) st.step(1 / 60, seeded(i));
+    expect(target.total).toBeGreaterThan(0);
+  });
+
+  it('runs Lightning Bolt from your mage through every dummy on the line', () => {
+    const st = holding(LIGHTNING_BOLT);
+    const [m, a] = [st.yard.mage, st.yard.dummies[3]!];
+    // Straight from the mage through the left of the close pair and on to the top.
+    aimAt(st, { x: a.x, y: a.y });
+    expect(st.aim!.hits[0]).toBe(3);
+    expect(st.release(seeded(1), 100)).toBe('cast');
+    expect(a.total).toBeGreaterThan(0);
+    void m;
+  });
+
+  it('lets the spell go when you lift on your mage, and says so while you hold it', () => {
+    const st = holding(FIRE_BOLT);
+    expect(headline(st).detail).toMatch(/aim/i);
+    const m = st.yard.mage;
+    st.down({ x: m.x + 5, y: m.y - 5, t: 0 });
+    expect(st.aim).toBeNull();
+    expect(st.release(seeded(1), 50)).toBe('let-go');
+    expect(st.phase).toBe('select');
+  });
+
+  it('keeps the other shapes as they were: circles and dummy-to-dummy lines drawn where they land', () => {
+    const st = state();
+    trace(st, SHIELD);
+    st.release(seeded(1), 0);
+    expect(st.held?.spell.sigil).toBe(SHIELD);
+    st.down({ x: 100, y: 300, t: 0 });
+    expect(st.aim).toBeNull();
   });
 });
 
@@ -399,11 +485,19 @@ describe('drawing the practice yard', () => {
       const after = state(v);
       trace(after, FIRE_BOLT);
       after.release(seeded(1), 0);
-      const d = after.yard.dummies[1]!;
-      line(after, { x: d.x, y: d.y + 120 }, { x: d.x, y: d.y + 40 });
+      aimAt(after, after.yard.dummies[1]!);
       after.release(seeded(1), 0);
       for (let i = 0; i < 30; i++) after.step(1 / 60, seeded(i));
       states.push(after);
+      const aiming = state(v);
+      trace(aiming, FIRE_BOLT);
+      aiming.release(seeded(1), 0);
+      aiming.down({ x: aiming.yard.dummies[1]!.x, y: aiming.yard.dummies[1]!.y, t: 0 });
+      states.push(aiming);
+      const ready = state(v);
+      trace(ready, LIGHTNING_BOLT);
+      ready.release(seeded(1), 0);
+      states.push(ready);
       const missed = state(v);
       trace(missed, FIREBALL, FIREBALL.parSeconds, 30);
       missed.release(seeded(1), 0);

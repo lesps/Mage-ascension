@@ -1,8 +1,8 @@
 import { coach, Coaching, follow, Following, joinFractions } from '../core/Coach';
-import { readShape } from '../core/Shape';
+import { readShape, Shape } from '../core/Shape';
 import { Branch, selectionTree, Selector, Shared, sharedPath, TreeNode } from '../core/Select';
 import { School, Sigil, SIGILS } from '../core/Sigils';
-import { Spell, spellOf } from '../core/Spells';
+import { isAimed, Spell, spellOf } from '../core/Spells';
 import { pathLength, Pt, TimedPt, TraceScore } from '../core/Trace';
 import { TUNING } from '../core/Tuning';
 import { YardEvent, Yard } from '../core/Yard';
@@ -19,6 +19,7 @@ import {
   spawnFloater,
   spawnHit,
   spawnLink,
+  spawnMuzzle,
   stepFx,
 } from '../render/Effects';
 import { practiceLayout, sigilBox, toGuide } from '../render/Practice';
@@ -83,6 +84,12 @@ export class PracticeState {
   shared: Shared | null = null;
   /** The sigil the stroke is following (the shared path), how far along it is and how far it has drifted. */
   following: (Following & { sigil: Sigil }) | null = null;
+  /** While aiming a held projectile: from your mage to where your finger is, what it would hit, and where it would stop. */
+  aim: { from: Pt; finger: Pt; to: Pt; hits: number[] } | null = null;
+  /** How far your mage was knocked back by the last spell it fired, easing back to nothing. */
+  kick: Pt = { x: 0, y: 0 };
+  /** Effects that go off later: Fireball bursting when its streak arrives. */
+  private later: { in: number; center: Pt; radius: number; power: number }[] = [];
   /** Whether the finger has paused at a join long enough to float the choices that come next. */
   choosing = false;
   private anchor: Pt | null = null;
@@ -151,6 +158,27 @@ export class PracticeState {
     this.passed = 0;
     this.followedAt = 0;
     if (this.phase === 'select') this.selector.reset();
+    this.aimAt(p);
+  }
+
+  /** The held spell is a projectile: you aim it from your mage. */
+  get aiming(): boolean {
+    return this.phase === 'shape' && !!this.held && isAimed(this.held.spell);
+  }
+
+  /** Points the held projectile from your mage at the finger, unless the finger is on your mage (where lifting lets it go). */
+  private aimAt(p: Pt): void {
+    if (!this.aiming) {
+      this.aim = null;
+      return;
+    }
+    const from = this.yard.mage;
+    if (Math.hypot(p.x - from.x, p.y - from.y) < TUNING.aim.letGo) {
+      this.aim = null;
+      return;
+    }
+    const finger = { x: p.x, y: p.y };
+    this.aim = { from, finger, ...this.yard.preview(this.held!.spell, { kind: 'line', from, to: finger }) };
   }
 
   move(p: TimedPt): void {
@@ -161,6 +189,7 @@ export class PracticeState {
       s0.t = p.t;
       return;
     }
+    if (this.aiming) this.aimAt(p);
     const q = this.stroke[this.stroke.length - 1];
     if (q && Math.hypot(p.x - q.x, p.y - q.y) < 0.5) return;
     this.stroke.push(p);
@@ -225,6 +254,7 @@ export class PracticeState {
     this.drawing = false;
     this.reminding = false;
     const stroke = this.stroke;
+    if (this.aiming) return this.releaseAim(rng, now);
     return this.phase === 'select' ? this.releaseTrace(stroke, rng, now) : this.releaseShape(stroke, rng, now);
   }
 
@@ -267,9 +297,24 @@ export class PracticeState {
     return score.outcome;
   }
 
+  /** Lifting while aiming: fire from your mage at where the finger is, or let the spell go when the finger is on your mage. */
+  private releaseAim(rng: Rng, now: number) {
+    const held = this.held!;
+    const aim = this.aim;
+    this.aim = null;
+    this.stroke = [];
+    if (!aim) {
+      this.held = null;
+      this.phase = 'select';
+      this.message = { title: `You let ${held.spell.name} go`, detail: 'Draw another spell', color: '#a49eb0' };
+      return 'let-go' as const;
+    }
+    return this.land(held, { kind: 'line', from: aim.from, to: aim.finger }, rng, now);
+  }
+
   private releaseShape(stroke: TimedPt[], rng: Rng, now: number) {
     const held = this.held!;
-    const { spell, score } = held;
+    const { spell } = held;
     this.stroke = [];
     const shape = readShape(stroke);
     if (!shape) {
@@ -282,16 +327,37 @@ export class PracticeState {
       this.message = { title: `${spell.name} needs a ${spell.form}`, detail: spell.prompt, color: '#ff9a4a' };
       return null;
     }
-    const res = this.yard.cast(spell, shape, score.power, rng);
+    return this.land(held, shape, rng, now);
+  }
+
+  /** Casts the held spell with its shape and shows it going off. Projectiles and Fireball leave from your mage. */
+  private land(held: { spell: Spell; score: TraceScore }, shape: Shape, rng: Rng, now: number) {
+    const { spell, score } = held;
+    const mage = this.yard.mage;
+    const res = this.yard.cast(spell, shape, score.power, rng, { from: mage });
     if (!res.landed) {
       this.message = { title: res.text, detail: 'Tap to let it go', color: '#ff9a4a' };
       return null;
     }
     const v = res.visual!;
-    if (v.kind === 'bolt') spawnBolt(this.fx, v.from, v.to, v.seconds, v.hit, score.power);
-    else if (v.kind === 'beam') spawnBeam(this.fx, v.from, v.to, score.power, rng);
-    else if (v.kind === 'blast') spawnBlast(this.fx, v.center, v.radius, score.power, rng);
-    else if (v.kind === 'ward' || v.kind === 'dispel') spawnCircle(this.fx, v.center, v.radius, v.kind, rng);
+    const fire = (to: Pt, colors: 'fire' | 'spark') => {
+      const ang = Math.atan2(to.y - mage.y, to.x - mage.x);
+      spawnMuzzle(this.fx, staffTip(mage), ang, colors, rng);
+      this.kick = { x: -Math.cos(ang) * 7, y: -Math.sin(ang) * 7 };
+    };
+    if (v.kind === 'bolt') {
+      fire(v.to, 'fire');
+      spawnBolt(this.fx, staffTip(v.from), v.to, v.seconds, v.hit, score.power);
+    } else if (v.kind === 'beam') {
+      fire(v.to, 'spark');
+      spawnBeam(this.fx, staffTip(v.from), v.to, score.power, rng);
+    } else if (v.kind === 'blast') {
+      if (v.from && v.seconds) {
+        fire(v.center, 'fire');
+        spawnBolt(this.fx, staffTip(v.from), v.center, v.seconds, false, score.power);
+        this.later.push({ in: v.seconds, center: v.center, radius: v.radius, power: score.power });
+      } else spawnBlast(this.fx, v.center, v.radius, score.power, rng);
+    } else if (v.kind === 'ward' || v.kind === 'dispel') spawnCircle(this.fx, v.center, v.radius, v.kind, rng);
     else spawnLink(this.fx, v.from, v.to, rng);
     this.held = null;
     this.phase = 'select';
@@ -311,6 +377,11 @@ export class PracticeState {
       }
     }
     this.yard.step(dt);
+    for (const l of this.later) l.in -= dt;
+    for (const l of this.later.filter((x) => x.in <= 0)) spawnBlast(this.fx, l.center, l.radius, l.power, rng);
+    this.later = this.later.filter((x) => x.in > 0);
+    const ease = Math.exp(-dt * 12);
+    this.kick = { x: this.kick.x * ease, y: this.kick.y * ease };
     for (const e of this.yard.events.splice(0)) this.show(e, rng);
     for (const d of this.yard.dummies) if (d.burning > 0 && rng() < dt * 30) spawnEmber(this.fx, { x: d.x, y: d.y - 8 }, rng);
     stepFx(this.fx, dt, rng);
@@ -351,3 +422,6 @@ export class PracticeState {
     return pathLength(this.stroke);
   }
 }
+
+/** Where spells leave your mage: the tip of the staff, held up and to the right. */
+export const staffTip = (mage: Pt): Pt => ({ x: mage.x + 13, y: mage.y - 24 });
