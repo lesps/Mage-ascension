@@ -56,6 +56,42 @@ describe('the practice yard', () => {
     expect(y.dummies[0]!.total).toBe(9);
   });
 
+  it('stands your mage at the bottom of the field, below every dummy and clear of them', () => {
+    const y = yard();
+    expect(y.mage.x).toBeCloseTo(180);
+    expect(y.mage.y).toBeLessThan(600);
+    for (const d of y.dummies) expect(y.mage.y - d.y).toBeGreaterThan(80);
+    y.place(0, 50, 800, 300);
+    expect(y.mage.x).toBeCloseTo(400);
+  });
+
+  it('previews what an aimed spell would hit: Fire Bolt the first dummy on the line, Lightning Bolt all of them', () => {
+    const y = yard();
+    const d = y.dummies[1]!;
+    const line: Shape = { kind: 'line', from: y.mage, to: { x: d.x, y: d.y + 30 } };
+    expect(y.preview(spell('fire-bolt'), line).hits).toEqual([1]);
+    expect(y.preview(spell('fire-bolt'), line).to).toEqual({ x: d.x, y: d.y });
+    // Through the close pair from below the left one: a beam catches both.
+    const [a, b] = [y.dummies[3]!, y.dummies[4]!];
+    const across: Shape = { kind: 'line', from: { x: a.x - 100, y: a.y }, to: { x: b.x, y: b.y } };
+    expect(y.preview(spell('lightning-bolt'), across).hits).toEqual([3, 4]);
+    expect(y.preview(spell('fire-bolt'), across).hits).toEqual([3]);
+    const empty: Shape = { kind: 'line', from: y.mage, to: { x: 5, y: y.mage.y - 10 } };
+    const miss = y.preview(spell('fire-bolt'), empty);
+    expect(miss.hits).toEqual([]);
+    expect(miss.to.x).toBeCloseTo(0);
+  });
+
+  it('streaks Fireball from your mage when it’s cast from there, and bursts when it arrives', () => {
+    const y = yard();
+    const r = y.cast(spell('fireball'), around(y, [3, 4], 70), 1, seeded(1), { from: y.mage });
+    expect(r.visual).toMatchObject({ kind: 'blast', from: y.mage });
+    expect(y.dummies[3]!.total).toBe(0);
+    settle(y);
+    expect(y.dummies[3]!.total).toBeGreaterThan(0);
+    expect(y.dummies[4]!.total).toBe(y.dummies[3]!.total);
+  });
+
   it('flies Fire Bolt along the line into the first dummy only, after a moment in the air', () => {
     const y = yard();
     const r = y.cast(spell('fire-bolt'), through(y, 3), 1, seeded(1));

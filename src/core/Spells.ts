@@ -35,8 +35,8 @@ export interface Spell {
 const spell = (s: Omit<Spell, 'id' | 'name' | 'school'>): Spell => ({ id: s.sigil.id, name: s.sigil.name, school: s.sigil.school, ...s });
 
 export const SPELLS: Spell[] = [
-  spell({ sigil: FIRE_BOLT, level: 0, form: 'line', effect: { kind: 'bolt', dice: [1, 10], element: 'fire' }, prompt: 'Draw a line to aim it' }),
-  spell({ sigil: LIGHTNING_BOLT, level: 3, form: 'line', effect: { kind: 'beam', dice: [8, 6], element: 'lightning' }, prompt: 'Draw a line through your targets' }),
+  spell({ sigil: FIRE_BOLT, level: 0, form: 'line', effect: { kind: 'bolt', dice: [1, 10], element: 'fire' }, prompt: 'Touch where to aim, lift to fire' }),
+  spell({ sigil: LIGHTNING_BOLT, level: 3, form: 'line', effect: { kind: 'beam', dice: [8, 6], element: 'lightning' }, prompt: 'Touch where to aim, lift to fire' }),
   spell({ sigil: FIREBALL, level: 3, form: 'circle', effect: { kind: 'blast', dice: [8, 6], element: 'fire', maxRadius: 90 }, prompt: 'Circle where it bursts' }),
   spell({ sigil: SHIELD, level: 1, form: 'circle', effect: { kind: 'ward', strength: 12, maxRadius: 70 }, prompt: 'Circle what to ward' }),
   spell({ sigil: WARDING_BOND, level: 2, form: 'line', effect: { kind: 'bond' }, prompt: 'Draw a line from one dummy to another' }),
@@ -44,3 +44,6 @@ export const SPELLS: Spell[] = [
 ];
 
 export const spellOf = (sigil: Sigil): Spell => SPELLS.find((s) => s.sigil === sigil)!;
+
+/** Projectiles fly from your mage: you aim them by touching where to send them, not by drawing a line. */
+export const isAimed = (spell: Spell): boolean => spell.effect.kind === 'bolt' || spell.effect.kind === 'beam';

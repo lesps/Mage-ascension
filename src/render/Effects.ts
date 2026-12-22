@@ -144,6 +144,19 @@ export function spawnBolt(fx: Fx, from: Pt, to: Pt, seconds: number, hit: boolea
   fx.bolts.push({ x: from.x, y: from.y, vx: (to.x - from.x) / t, vy: (to.y - from.y) / t, size: (hot ? 11 : 8) * Math.max(0.8, power), life: t, hot, hit });
 }
 
+/** The kick of a spell leaving your mage's staff: a cone of sparks along `angle` and a quick ring. */
+export function spawnMuzzle(fx: Fx, at: Pt, angle: number, colors: 'fire' | 'spark', rng: Rng): void {
+  const palette = colors === 'fire' ? FIRE : SPARK;
+  for (let i = 0; i < 16; i++) {
+    const a = angle + (rng() - 0.5) * 0.9;
+    const s = 120 + rng() * 160;
+    const max = 0.2 + rng() * 0.25;
+    fx.particles.push({ x: at.x, y: at.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: max, max, size: 2 + rng() * 2.5, color: pick(palette, rng), glow: true, lift: 0 });
+  }
+  fx.rings.push({ x: at.x, y: at.y, r: 4, vr: 90, life: 0.18, max: 0.18, color: colors === 'fire' ? '#ffb347' : '#e6f2ff', width: 3 });
+  fx.shake = Math.max(fx.shake, 2.5);
+}
+
 /** A lightning stroke from `from` to `to`, a few jagged lines that flicker out. */
 export function spawnBeam(fx: Fx, from: Pt, to: Pt, power: number, rng: Rng): void {
   for (let i = 0; i < 3; i++) fx.arcs.push({ from, to, life: 0.45 + i * 0.1, max: 0.45 + i * 0.1, color: i ? '#b8d8ff' : '#ffffff', width: (i ? 2 : 3.5) * Math.max(0.8, power) });

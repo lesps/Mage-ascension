@@ -75,6 +75,11 @@ export const TUNING = {
     demoPause: 0.45,
     demoTail: 1.2,
   },
+  /** Aiming a projectile from your mage (see Practice.ts). */
+  aim: {
+    /** Lifting within this many logical units of your mage lets the spell go instead of firing it. */
+    letGo: 36,
+  },
   /** Reading the shape step's stroke as a line or a circle (see Shape.ts). */
   shape: {
     /** Strokes shorter than this many logical units are taps. */

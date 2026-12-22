@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.5 (2026-12-22)
+
+Aiming projectiles from your mage, after your feel test of 0.3.4 ("Much better. We can work with
+this. Now make the cast controls more fun").
+
+- Your mage now stands at the bottom of the yard, and a held spell glows at the tip of its staff.
+- Fire Bolt and Lightning Bolt are aimed from your mage instead of drawn as a line: touch where to
+  aim and a dashed line runs from the staff, with a turning reticle on every dummy it would hit.
+  Drag to adjust, lift to fire, or just tap a dummy to fire at it. A bolt stops at the first dummy
+  in its way, and the reticle shows which one.
+- Firing kicks your mage back with a burst of sparks and a small shake.
+- Lifting on your mage lets an aimed spell go.
+- Fireball is still placed with a circle, but now streaks from your staff and bursts when it
+  arrives. Shield, Dispel Magic and Warding Bond are unchanged.
+
 ## 0.3.4 (2026-12-21)
 
 Easier choosing between spells in a school, from the interface review you asked for (you picked all
