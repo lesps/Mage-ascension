@@ -269,6 +269,60 @@ export const BURST = glyph(
   })(),
 );
 
+/** The meteor's shape: the angle it falls at (degrees, 90 is straight down), how long its streak is and how big its ring, before it is fitted to its box. */
+const METEOR_FALL = 80;
+const METEOR_STREAK = 1.5;
+/** How far the streak bends as it falls, in degrees (negative bends it towards the right). */
+const METEOR_BEND = -62;
+const METEOR_RING = 0.38;
+
+/**
+ * A meteor: a streak falling steeply and bending to the right, then a tight ring where it strikes,
+ * turning three quarters of the way round, clockwise, so it leaves heading up and to the right. Chained one after
+ * another, every join turns a right angle and the meteors fall in a column.
+ */
+export const METEOR = glyph(
+  'meteor',
+  (() => {
+    // The streak starts steep and bends towards the right as it falls, so it leaves the stroke before
+    // it with a sharp join and still drifts right of where the previous meteor struck.
+    const streak: Pt[] = [p(0, 0)];
+    const lead = 0.2;
+    const a1 = (METEOR_FALL * Math.PI) / 180;
+    const bend = (METEOR_BEND * Math.PI) / 180;
+    streak.push(p(Math.cos(a1) * lead, Math.sin(a1) * lead));
+    const steps = 24;
+    let [x, y, a] = [streak[1]!.x, streak[1]!.y, a1];
+    for (let i = 0; i < steps; i++) {
+      a += bend / steps;
+      x += (Math.cos(a) * (METEOR_STREAK - lead)) / steps;
+      y += (Math.sin(a) * (METEOR_STREAK - lead)) / steps;
+      streak.push(p(x, y));
+    }
+    const hit = streak[streak.length - 1]!;
+    const dir = p(Math.cos(a), Math.sin(a));
+    // The ring turns clockwise on screen (the heading's angle grows), bulging back to the left.
+    const side = p(-dir.y, dir.x);
+    const c = p(hit.x + side.x * METEOR_RING, hit.y + side.y * METEOR_RING);
+    const a0 = Math.atan2(hit.y - c.y, hit.x - c.x);
+    const ring: Pt[] = [];
+    for (let i = 0; i <= 54; i++) {
+      const t = a0 + (i / 54) * Math.PI * 1.5;
+      ring.push(p(c.x + METEOR_RING * Math.cos(t), c.y + METEOR_RING * Math.sin(t)));
+    }
+    const last = ring[ring.length - 1]!;
+    const exitAngle = a + Math.PI * 1.5;
+    const tail = p(last.x + Math.cos(exitAngle) * 0.25, last.y + Math.sin(exitAngle) * 0.25);
+    const raw = [...streak.slice(0, -1), ...ring, ...lines(last, tail).slice(1)];
+    // Fit the stroke into its box from -1 to 1.
+    const xs = raw.map((q) => q.x);
+    const ys = raw.map((q) => q.y);
+    const [cx, cy] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+    const k = 2 / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    return raw.map((q) => p((q.x - cx) * k, (q.y - cy) * k));
+  })(),
+);
+
 /** A rounded shield, from its point: up the right side, round the top, down the left and back to the point. */
 export const SHIELD_OUTLINE = glyph(
   'shield-outline',
@@ -301,7 +355,7 @@ export const CROOK = glyph(
   smooth(p(0.7, 1), p(0.1, 0.4), p(-0.4, -0.2), p(-0.5, -0.7), p(-0.05, -0.97), p(0.45, -0.75), p(0.5, -0.25), p(0.1, -0.1), p(-0.1, -0.4), p(0.1, -0.6), p(0.3, -0.6)),
 );
 
-export const GLYPHS: Glyph[] = [...Object.values(OPENINGS), FLAME, ZIGZAG, BURST, SHIELD_OUTLINE, LINKS, CROOK];
+export const GLYPHS: Glyph[] = [...Object.values(OPENINGS), FLAME, ZIGZAG, BURST, METEOR, SHIELD_OUTLINE, LINKS, CROOK];
 
 // ---- Spells ----
 
@@ -333,15 +387,29 @@ export function makeSigil(id: string, name: string, school: School, opening: Gly
 }
 
 const flame = chain(EVOCATION_OPENING, [FLAME, FLAME_SCALE]);
+const fireball = [...flame, upright(FLAME.exit, BURST, 1.7)];
 
 /** Fire Bolt: the flick, then the flame. */
 export const FIRE_BOLT = makeSigil('fire-bolt', 'Fire Bolt', 'evocation', EVOCATION_OPENING, flame);
 
 /** Fireball: Fire Bolt's whole stroke, then from the tongue's tip one loop round the top of the flame. Contains Fire Bolt. */
-export const FIREBALL = makeSigil('fireball', 'Fireball', 'evocation', EVOCATION_OPENING, [...flame, upright(FLAME.exit, BURST, 1.7)]);
+export const FIREBALL = makeSigil('fireball', 'Fireball', 'evocation', EVOCATION_OPENING, fireball);
 
 /** The bolt's size: it fits beside the flame, inside the frame the other spells need. */
 const LIGHTNING_SCALE = 2.45;
+
+/** How big each meteor is drawn. */
+const METEOR_SCALE = 0.9;
+
+/**
+ * Meteor Swarm, a 9th-level test of the grammar at high tier: Fireball's whole stroke, then four
+ * meteors falling in a column down the right, each a streak and the ring where it strikes.
+ * It contains Fireball, as Fireball contains Fire Bolt.
+ */
+export const METEOR_SWARM = makeSigil('meteor-swarm', 'Meteor Swarm', 'evocation', EVOCATION_OPENING, [
+  ...fireball,
+  ...chain(BURST, [METEOR, METEOR_SCALE], [METEOR, METEOR_SCALE], [METEOR, METEOR_SCALE], [METEOR, METEOR_SCALE]),
+]);
 
 /** Lightning Bolt: the flick, then a bolt out to the right and up beside where the flame would be. */
 export const LIGHTNING_BOLT = makeSigil('lightning-bolt', 'Lightning Bolt', 'evocation', EVOCATION_OPENING, chain(EVOCATION_OPENING, [ZIGZAG, LIGHTNING_SCALE]));
@@ -356,7 +424,7 @@ export const WARDING_BOND = makeSigil('warding-bond', 'Warding Bond', 'abjuratio
 export const DISPEL_MAGIC = makeSigil('dispel-magic', 'Dispel Magic', 'abjuration', ABJURATION_OPENING, chain(ABJURATION_OPENING, [CROOK, 2.6]));
 
 /** Every sigil in the game so far. */
-export const SIGILS: Sigil[] = [FIRE_BOLT, LIGHTNING_BOLT, FIREBALL, SHIELD, WARDING_BOND, DISPEL_MAGIC];
+export const SIGILS: Sigil[] = [FIRE_BOLT, LIGHTNING_BOLT, FIREBALL, METEOR_SWARM, SHIELD, WARDING_BOND, DISPEL_MAGIC];
 
 /** True when `big` starts with `small`'s whole chain, so lifting partway through `big` would cast `small`. */
 export function startsWith(big: Sigil, small: Sigil): boolean {

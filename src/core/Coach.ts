@@ -67,7 +67,11 @@ function cutsOf(pts: Pt[], s: Sigil, tuning: Tuning): number[] {
   for (const j of joinFractions(s)) {
     const goal = normalize(prefix(d, j, n));
     let [best, at] = [Infinity, lo + 2];
-    for (let c = lo + 2; c < pts.length - 2; c++) {
+    // Look near where the join falls along the stroke's length: a chain of alike pieces (meteors)
+    // can match at the wrong join further on.
+    const near = Math.round(j * (pts.length - 1));
+    const reach = Math.round(CUT_REACH * (pts.length - 1));
+    for (let c = Math.max(lo + 2, near - reach); c < Math.min(pts.length - 2, near + reach + 1); c++) {
       const e = meanDistance(normalize(resample(pts.slice(0, c + 1), n)), goal);
       if (e < best) [best, at] = [e, c];
     }
@@ -107,7 +111,7 @@ export function coach(sigil: Sigil, stroke: Pt[], score: TraceScore, tuning: Tun
   const mine: Pt[] = [];
   const goal: Pt[] = [];
   const ranges = sigil.pieces.map((p, k) => {
-    const m = Math.max(4, Math.round(n * (fractions[k + 1]! - fractions[k]!)));
+    const m = Math.max(12, Math.round(n * (fractions[k + 1]! - fractions[k]!)));
     const from = mine.length;
     mine.push(...resample(dense.slice(bounds[k]!, bounds[k + 1]! + 1), m));
     goal.push(...resample(sigil.points.slice(p.from, p.to + 1), m));
@@ -134,8 +138,11 @@ export function coach(sigil: Sigil, stroke: Pt[], score: TraceScore, tuning: Tun
   return { points: mine, errors, pieces, weakest, hint };
 }
 
+/** How far from where a join falls along the stroke's length (as a share of it) to look for the cut. */
+const CUT_REACH = 0.15;
+
 /** Points the stroke is resampled to before it is cut at its joins. */
-const DENSE_STROKE = 128;
+const DENSE_STROKE = 256;
 
 /** Where a stroke being drawn is along a sigil (0 to 1) and how far its newest stretch has drifted from it. */
 export interface Following {

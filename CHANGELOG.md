@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.6 (2026-12-23)
+
+A cancel, and a long test spell, after your feel test of 0.3.5.
+
+- Lifting with only a school's mark drawn now cancels: nothing is cast, scored or counted against
+  your streak.
+- Meteor Swarm, a 9th-level Evocation spell, tests the grammar at high tier: Fireball's whole
+  stroke, then four meteors, each a streak that bends right and a ring where it strikes, cascading
+  down the right of the flame. Par is 3.2 s. Lift after the loop for Fireball, or go on for Meteor
+  Swarm; stopping partway through the meteors casts Fireball at 80% power.
+- Circle where the meteors fall: your mage calls them down, four meteors strike round the circle
+  one after another, and everything inside takes 40d6 fire (the SRD's four meteors as one circle).
+  It's a test spell, not tuned for fights.
+- After-try scores now cut long chains of alike pieces at the right joins, and with a long spell
+  the headline says "Loop: lift for Fireball, or go on for Meteor Swarm".
+
 ## 0.3.5 (2026-12-22)
 
 Aiming projectiles from your mage, after your feel test of 0.3.4 ("Much better. We can work with

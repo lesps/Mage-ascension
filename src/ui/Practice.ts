@@ -250,7 +250,7 @@ export class PracticeState {
   }
 
   /** The finger lifted. Returns what happened, for haptics: the trace's outcome, 'cast' or null. */
-  release(rng: Rng, now: number): 'backfire' | 'fizzle' | 'clean' | 'overchannel' | 'cast' | 'let-go' | null {
+  release(rng: Rng, now: number): 'backfire' | 'fizzle' | 'clean' | 'overchannel' | 'cast' | 'let-go' | 'cancel' | null {
     this.drawing = false;
     this.reminding = false;
     const stroke = this.stroke;
@@ -259,6 +259,14 @@ export class PracticeState {
   }
 
   private releaseTrace(stroke: TimedPt[], rng: Rng, now: number) {
+    // Lifting with only a school's mark drawn, before any branch after it, casts nothing.
+    const sh = sharedPath(this.tree, this.selector.alive);
+    const open = sh ? sh.node.branches.filter((b) => b.node.sigils.some((s) => this.selector.alive.includes(s))).length : 0;
+    if (sh && !sh.ends && open > 1) {
+      this.stroke = [];
+      this.message = { title: 'Cancelled', detail: 'Lift after a whole spell to cast it', color: '#a49eb0' };
+      return 'cancel' as const;
+    }
     const picked = this.selector.resolve(stroke);
     if (!picked) {
       // A tap moves the walkthrough on to the next spell.
@@ -334,7 +342,10 @@ export class PracticeState {
   private land(held: { spell: Spell; score: TraceScore }, shape: Shape, rng: Rng, now: number) {
     const { spell, score } = held;
     const mage = this.yard.mage;
-    const res = this.yard.cast(spell, shape, score.power, rng, { from: mage });
+    const meteors = spell.effect.kind === 'blast' ? (spell.effect.meteors ?? 0) : 0;
+    // Meteors fall from the sky above the field; everything else leaves from your mage.
+    const sky = shape.kind === 'circle' ? { x: shape.center.x, y: this.yard.bounds.y - 80 } : mage;
+    const res = this.yard.cast(spell, shape, score.power, rng, { from: meteors ? sky : mage });
     if (!res.landed) {
       this.message = { title: res.text, detail: 'Tap to let it go', color: '#ff9a4a' };
       return null;
@@ -351,6 +362,17 @@ export class PracticeState {
     } else if (v.kind === 'beam') {
       fire(v.to, 'spark');
       spawnBeam(this.fx, staffTip(v.from), v.to, score.power, rng);
+    } else if (v.kind === 'blast' && meteors && v.seconds) {
+      // Your mage calls them down, and they strike round the circle one after another.
+      spawnMuzzle(this.fx, staffTip(mage), -Math.PI / 2, 'fire', rng);
+      for (let i = 0; i < meteors; i++) {
+        const a = (i / meteors) * Math.PI * 2 + 0.6;
+        const at = { x: v.center.x + Math.cos(a) * v.radius * 0.5, y: v.center.y + Math.sin(a) * v.radius * 0.5 };
+        const from = { x: at.x - 60 + i * 30, y: this.yard.bounds.y - 80 };
+        const seconds = v.seconds * (0.8 + 0.15 * i);
+        spawnBolt(this.fx, from, at, seconds, false, score.power * 1.3);
+        this.later.push({ in: seconds, center: at, radius: v.radius * 0.6, power: score.power });
+      }
     } else if (v.kind === 'blast') {
       if (v.from && v.seconds) {
         fire(v.center, 'fire');

@@ -48,7 +48,8 @@ describe('pieces of a sigil', () => {
 describe('coaching after a trace', () => {
   it('scores every piece of a true trace near perfect and says so', () => {
     for (const s of SIGILS) {
-      const stroke = traceOf(s, { seconds: s.parSeconds });
+      // A finger reports a point about every 10 ms, so a long spell gets many.
+      const stroke = traceOf(s, { seconds: s.parSeconds, count: Math.round(s.parSeconds * 100) });
       const score = scoreTrace(stroke, s)!;
       const c = coach(s, stroke, score);
       expect(c.pieces.map((p) => p.name)).toEqual(s.pieces.map(pieceName));

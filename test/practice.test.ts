@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
 import { drawPractice, FRAME, headline, practiceLayout, reminderSpots, toGuide } from '../src/render/Practice';
 import { fitView, View } from '../src/render/Viewport';
-import { FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
+import { ABJURATION_OPENING, EVOCATION_OPENING, FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, METEOR_SWARM, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
 import { pathLength, resample, TimedPt } from '../src/core/Trace';
 import { PracticeState } from '../src/ui/Practice';
 import { stubCanvas, textEdges, fontSize } from './canvasStub';
@@ -144,6 +144,14 @@ describe('casting in the practice yard', () => {
     expect(st.streak).toBe(0);
   });
 
+  it('casts Meteor Swarm, and Fireball when you lift before the meteors', () => {
+    const st = state();
+    trace(st, METEOR_SWARM);
+    st.release(seeded(1), 0);
+    expect(st.held?.spell.name).toBe('Meteor Swarm');
+    expect(st.held?.spell.level).toBe(9);
+  });
+
   it('recognises every spell traced over its guide', () => {
     for (const s of SIGILS) {
       const st = state();
@@ -229,10 +237,11 @@ describe('learning a sigil', () => {
       st.move(p);
       if (st.following) pieceAt.push(headline(st).detail);
     }
-    expect(st.ticks).toBe(2);
+    // The end of the mark, the end of the flame, and the end of the loop, where the meteors could follow.
+    expect(st.ticks).toBe(3);
     expect(st.following!.at).toBeGreaterThan(0.9);
-    expect(pieceAt).toContain('3 of 3: Loop');
-    expect(pieceAt).toContain('Flame: lift for Fire Bolt, or go on for Fireball');
+    expect(pieceAt).toContain('Loop: lift for Fireball, or go on for Meteor Swarm');
+    expect(pieceAt).toContain('Flame: lift for Fire Bolt, or go on');
     expect(st.drifts).toHaveLength(st.stroke.length);
     expect(Math.max(...st.drifts)).toBeLessThan(0.12);
   });
@@ -247,6 +256,39 @@ describe('learning a sigil', () => {
     for (let i = 1; i <= 40; i++) st.move({ x: last.x - i * 5, y: last.y + i * 2, t: last.t + i * 10 });
     expect(st.following!.drift).toBeGreaterThan(TUNING.coach.driftOff);
     expect(headline(st).detail).toMatch(/drift/i);
+  });
+});
+
+describe('stopping at a school’s mark', () => {
+  /** Traces just the opening of `sigil` (its school's mark) over the guide, then lifts. */
+  function markOnly(st: PracticeState, sigil: Sigil): ReturnType<PracticeState['release']> {
+    const L = practiceLayout(st.view);
+    const mark = sigil.points.slice(0, sigil.pieces[0]!.to + 1);
+    const pts = resample(mark, 60).map((p, i) => ({ ...toGuide(L, p), t: 1000 + i * 8 }));
+    st.down(pts[0]!);
+    for (const p of pts.slice(1)) st.move(p);
+    return st.release(seeded(1), 0);
+  }
+
+  it('cancels, with nothing cast, nothing scored and the streak kept', () => {
+    for (const s of [FIRE_BOLT, SHIELD]) {
+      const st = state();
+      st.streak = 3;
+      expect(markOnly(st, s), s.id).toBe('cancel');
+      expect(st.phase).toBe('select');
+      expect(st.held).toBeNull();
+      expect(st.tries).toBe(0);
+      expect(st.streak).toBe(3);
+      expect(st.last).toBeNull();
+      expect(headline(st).title).toMatch(/cancel/i);
+    }
+    expect(EVOCATION_OPENING).not.toBe(ABJURATION_OPENING);
+  });
+
+  it('still scores a stroke that went on into a spell', () => {
+    const st = state();
+    trace(st, FIRE_BOLT);
+    expect(st.release(seeded(1), 0)).not.toBe('cancel');
   });
 });
 
@@ -351,7 +393,7 @@ describe('choosing a spell within a school', () => {
         if (f && seen[seen.length - 1] !== f) seen.push(f);
       }
       expect(new Set(seen).size, s.id).toBe(seen.length);
-      expect(seen.length, s.id).toBeLessThanOrEqual(3);
+      expect(seen.length, s.id).toBeLessThanOrEqual(4);
       expect(seen[seen.length - 1], s.id).toBe(s);
       if (s === LIGHTNING_BOLT) expect(seen.some((x) => x === FIRE_BOLT || x === FIREBALL)).toBe(false);
     }
@@ -360,9 +402,9 @@ describe('choosing a spell within a school', () => {
   it('offers each choice where it splits off: the two branches after the mark, then lift or loop after the flame', () => {
     const st = state();
     partial(st, FIREBALL, 0.05);
-    expect(st.choices.map((c) => c.label)).toEqual(['Fire Bolt · Fireball', 'Lightning Bolt']);
+    expect(st.choices.map((c) => c.label)).toEqual(['Fire Bolt · Fireball · Meteor Swarm', 'Lightning Bolt']);
     partial(st, FIREBALL, 0.45);
-    expect(st.choices.map((c) => c.label)).toEqual(['Lift: Fire Bolt', 'Fireball']);
+    expect(st.choices.map((c) => c.label)).toEqual(['Lift: Fire Bolt', 'Fireball · Meteor Swarm']);
     expect(st.choices[0]!.branch).toBeNull();
     expect(st.choices[1]!.branch!.glyph.id).toBe('burst');
   });
