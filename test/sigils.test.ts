@@ -7,6 +7,7 @@ import {
   FIREBALL,
   FLAME,
   LIGHTNING_BOLT,
+  METEOR_SWARM,
   GLYPHS,
   layout,
   OPENINGS,
@@ -101,10 +102,12 @@ describe('sigils', () => {
     }
   });
 
-  it('nest Fire Bolt inside Fireball as a prefix, and nothing else', () => {
+  it('nest Fire Bolt inside Fireball, and Fireball inside Meteor Swarm, as prefixes, and nothing else', () => {
     expect(startsWith(FIREBALL, FIRE_BOLT)).toBe(true);
     expect(FIREBALL.points.slice(0, FIRE_BOLT.points.length)).toEqual(FIRE_BOLT.points);
-    for (const a of SIGILS) for (const b of SIGILS) if (a !== b && !(a === FIREBALL && b === FIRE_BOLT)) expect(startsWith(a, b)).toBe(false);
+    expect(METEOR_SWARM.points.slice(0, FIREBALL.points.length)).toEqual(FIREBALL.points);
+    const nests = (a: typeof FIRE_BOLT, b: typeof FIRE_BOLT) => (a === FIREBALL && b === FIRE_BOLT) || (a === METEOR_SWARM && (b === FIREBALL || b === FIRE_BOLT));
+    for (const a of SIGILS) for (const b of SIGILS) if (a !== b && !nests(a, b)) expect(startsWith(a, b)).toBe(false);
   });
 
   it('keep a whole spell no wider than twice its height', () => {
@@ -267,8 +270,27 @@ describe('the selection tree', () => {
     }
   });
 
+  it('builds Meteor Swarm as Fireball, then four meteors that stay inside the frame the other spells set', () => {
+    expect(startsWith(METEOR_SWARM, FIREBALL)).toBe(true);
+    expect(startsWith(METEOR_SWARM, FIRE_BOLT)).toBe(true);
+    expect(METEOR_SWARM.pieces).toHaveLength(7);
+    expect(METEOR_SWARM.parts.slice(2).every((q) => q.glyph.id === 'meteor')).toBe(true);
+    const others = SIGILS.filter((s) => s !== METEOR_SWARM).flatMap((s) => s.points);
+    const [minX, maxX] = [Math.min(...others.map((q) => q.x)), Math.max(...others.map((q) => q.x))];
+    const [minY, maxY] = [Math.min(...others.map((q) => q.y)), Math.max(...others.map((q) => q.y))];
+    for (const q of METEOR_SWARM.points) {
+      expect(q.x).toBeGreaterThanOrEqual(minX - 1e-9);
+      expect(q.x).toBeLessThanOrEqual(maxX + 1e-9);
+      expect(q.y).toBeGreaterThanOrEqual(minY - 1e-9);
+      expect(q.y).toBeLessThanOrEqual(maxY + 1e-9);
+    }
+    // A 9th-level full form takes several seconds, as the advice doc's tier table expects.
+    expect(METEOR_SWARM.parSeconds).toBeGreaterThan(3);
+    expect(METEOR_SWARM.parSeconds).toBeLessThan(6.5);
+  });
+
   it('keeps Lightning Bolt inside the frame the other spells already need, so the guide doesn’t shrink', () => {
-    const others = SIGILS.filter((s) => s.id !== 'lightning-bolt').flatMap((s) => s.points);
+    const others = SIGILS.filter((s) => s.id !== 'lightning-bolt' && s.id !== 'meteor-swarm').flatMap((s) => s.points);
     const lb = SIGILS.find((s) => s.id === 'lightning-bolt')!.points;
     const maxX = Math.max(...others.map((q) => q.x), 4.4);
     for (const q of lb) expect(q.x).toBeLessThanOrEqual(maxX + 1e-9);

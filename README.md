@@ -9,11 +9,13 @@ Add to Home Screen or Install menu).
 ## Where it stands
 
 Milestone 3 of 8, selecting and shaping. The app opens on a practice yard with five training
-dummies and six spells in two schools. Every spell starts with its school's mark, drawn anywhere:
+dummies and seven spells in two schools. Every spell starts with its school's mark, drawn anywhere:
 
 - **Evocation** (orange), a flick: up, curling over to the right and down. Then Fire Bolt (a
-  flame), Lightning Bolt (a bolt out to the right and up beside where the flame would be) or
-  Fireball (the flame, then one loop round its top).
+  flame), Lightning Bolt (a bolt out to the right and up beside where the flame would be),
+  Fireball (the flame, then one loop round its top) or Meteor Swarm (Fireball, then four meteors
+  cascading down the right, each a streak and a ring where it strikes; a 9th-level test of how
+  long spells feel, not tuned for fights).
 - **Abjuration** (blue), a ward's curve: down, rounding off to the right. Then Shield (a rounded
   shield), Warding Bond (a figure of eight) or Dispel Magic (a slash that curls into a crook).
 
@@ -29,8 +31,10 @@ marks lifting for Fire Bolt and a stub marks the loop for Fireball. The path onl
 drop out, so it never flips back and forth. Pause at a join for a third of a second and the choices
 float above your finger. A spell's whole guide shows once it's the only one left. Lifting scores
 the stroke as in milestone 2 (backfire, fizzle, clean cast or overchannel). Fire Bolt sits inside
-Fireball: lift after the flame for Fire Bolt, or carry on into the loop for Fireball. Stopping
-partway round the loop casts the Fire Bolt you finished, at 80% power. A spell that casts is then held: it glows at the tip of your mage's staff (your mage stands at the
+Fireball: lift after the flame for Fire Bolt, or carry on into the loop for Fireball, and
+Fireball sits inside Meteor Swarm the same way. Stopping partway into the next piece casts the
+spell you finished, at 80% power. Lifting with only a school's mark drawn cancels: nothing is
+cast or scored. A spell that casts is then held: it glows at the tip of your mage's staff (your mage stands at the
 bottom of the yard). Projectiles are aimed from your mage: for Fire Bolt (first dummy in its way)
 and Lightning Bolt (every dummy along it), touch where to aim and a dashed line runs from the
 staff, with a turning reticle on every dummy it would hit; drag to adjust and lift to fire, or just
@@ -38,7 +42,8 @@ tap a dummy. Firing kicks your mage back with a burst of sparks. Lifting on your
 spell go. The other spells are still shaped where they land: a line from one dummy to another for
 Warding Bond (they then share damage), or a circle for Fireball (everything inside; it streaks
 from your staff and bursts when it arrives), Shield (a ward that soaks damage) and Dispel Magic
-(ends wards and bonds), where a tap lets the spell go. Damage rolls the SRD dice (1d10, 8d6) times
+(ends wards and bonds), where a tap lets the spell go. Meteor Swarm is circled too, and four
+meteors fall from the sky onto it. Damage rolls the SRD dice (1d10, 8d6) times
 the trace's power, and the dummies show numbers, flinch, burn and crackle.
 
 Learning a sigil is guided piece by piece:

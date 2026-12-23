@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
-import { EVOCATION_OPENING, FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
+import { EVOCATION_OPENING, FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, METEOR_SWARM, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
 import { selectionTree, Selector, sharedPath } from '../src/core/Select';
 import { TUNING } from '../src/core/Tuning';
 import { pathLength, scoreTrace, TimedPt } from '../src/core/Trace';
@@ -63,13 +63,13 @@ describe('picking a spell by drawing it', () => {
     );
   });
 
-  it('settles on one spell before the stroke ends, except Fire Bolt, which waits for the lift', () => {
+  it('settles on one spell before the stroke ends, except a spell a longer one starts with, which waits for the lift', () => {
     for (const s of SIGILS) {
       const r = draw(s);
-      if (s === FIRE_BOLT) expect(r.sel.alive).toEqual([FIRE_BOLT, FIREBALL]);
+      if (s === FIRE_BOLT || s === FIREBALL) expect(r.sel.alive, s.id).toContain(s);
       else {
         expect(r.lockedAt, s.id).not.toBeNull();
-        expect(r.lockedAt!, s.id).toBeLessThan(s === FIREBALL ? 0.85 : 0.6);
+        expect(r.lockedAt!, s.id).toBeLessThan(s === METEOR_SWARM ? 0.8 : 0.6);
       }
     }
   });
@@ -135,6 +135,14 @@ describe('the path the stroke follows while spells share it', () => {
     expect(sh.node.branches.map((b) => b.glyph.id)).toEqual(['burst']);
   });
 
+  it('offers the meteors after Fireball', () => {
+    const fb = SIGILS.find((s) => s.id === 'fireball')!;
+    const ms = SIGILS.find((s) => s.id === 'meteor-swarm')!;
+    const sh = sharedPath(tree, [fb, ms])!;
+    expect(sh.ends).toBe(fb);
+    expect(sh.node.branches.map((b) => b.glyph.id)).toEqual(['meteor']);
+  });
+
   it('is the whole spell once only one is left, and nothing before the school is clear', () => {
     expect(sharedPath(tree, [FIREBALL])!.sigil).toBe(FIREBALL);
     expect(sharedPath(tree, [LIGHTNING_BOLT])!.sigil).toBe(LIGHTNING_BOLT);
@@ -153,7 +161,7 @@ describe('the path the stroke follows while spells share it', () => {
         if (sh && seen[seen.length - 1] !== sh.sigil) seen.push(sh.sigil);
       }
       for (let i = 1; i < seen.length; i++) expect(pathLength(seen[i]!.points)).toBeGreaterThan(pathLength(seen[i - 1]!.points));
-      expect(seen.length, s.id).toBeLessThanOrEqual(3);
+      expect(seen.length, s.id).toBeLessThanOrEqual(4);
     }
   });
 });

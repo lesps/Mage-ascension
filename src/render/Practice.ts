@@ -719,7 +719,8 @@ export function headline(st: PracticeState): { title: string; detail: string; co
     const k = Math.min(pieces.length - 1, joinFractions(sh.sigil).filter((j) => f.at >= j).length);
     const name = pieceName(pieces[k]!);
     const others = alive.filter((s) => s !== sh.ends);
-    if (sh.ends && others.length && k === pieces.length - 1) return { title, detail: `${name}: lift for ${sh.ends.name}, or go on for ${others.map((s) => s.name).join(' or ')}`, color };
+    if (sh.ends && others.length && k === pieces.length - 1)
+      return { title, detail: `${name}: lift for ${sh.ends.name}, or go on${others.length === 1 ? ` for ${others[0]!.name}` : ''}`, color };
     if (!sh.ends) return { title, detail: `${name}, then ${sh.node.branches.filter((b) => b.node.sigils.some((s) => alive.includes(s))).map((b) => pieceName({ glyph: b.glyph, from: 0, to: 0 })).join(' or ')}`, color };
     return { title, detail: `${k + 1} of ${pieces.length}: ${name}`, color };
   }
