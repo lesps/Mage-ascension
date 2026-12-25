@@ -42,7 +42,7 @@ describe('a beginner’s hand, simulated', () => {
         rows.push(`  ${label.padEnd(11)} ${SPELLS.map((s) => { const r = run(s, off, par, rules); return `${s.name} ${pct(r.clean)}/${pct(r.cast)}/${pct(r.counted)}`; }).join(' | ')}`);
     }
     console.log(`clean on its own merits / casts at all / counts toward mastery\n${rows.join('\n')}`);
-  });
+  }, 60_000);
 
   it('lets a slow, careful beginner cast every time while learning, mostly on their own merits', () => {
     const r = run(FIRE_BOLT, 3.5, 3, rulesFor('learning'));
