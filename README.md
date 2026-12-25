@@ -59,16 +59,30 @@ how it's judged:
 - **The lane:** the guide's band is the tolerance. Anywhere inside it counts as on the line: about
   3 mm either side of the line while Learning, 2 mm at Practised and 1.5 mm at Memorised.
 
+A first visit starts on eight short lessons, one skill at a time, each passed after three good
+tries: the flame alone, then the Evocation mark alone (no clock, nothing to cast), Fire Bolt fired
+at a dummy, aiming Fire Bolt by dragging, Lightning Bolt (choosing at the join), Fireball (lift or
+go on, then the circle), the Abjuration mark, then Shield. The yard knows only the spells taught so
+far, and the dummies stand clear of the guide (in a row below it, or either side of it when there's
+no room). "Skip lessons" in the top right corner opens every spell; once skipped or done, the same
+corner says "Lessons" and starts them again. After the lessons every spell is open except Meteor
+Swarm, which waits until Fireball is Memorised. Tap a piece of the walkthrough to drill that piece
+on its own, again and again, with its own score; drills count toward the glyph's mastery, and
+"Done" in the corner goes back. Lifting after only a school's mark cancels even when a lesson knows
+a single spell.
+
 Under a spell's name, the idle yard says where it stands ("Learning: 3 clean casts to Practised"),
 and the words after a cast say when a glyph moves up. Stages are saved on the device (the
-`mastery` save key); 0.3.6 and earlier saved no progress, so everyone starts at Learning.
+`mastery` save key) with where you are in the lessons (the `lessons` key). 0.3.6 and earlier
+saved no progress, so everyone starts at Learning and on the first lesson.
 
 Learning a sigil is guided piece by piece:
 
 - **Walkthrough:** when idle, the yard shows the spell you're learning with its pieces numbered (the
   school's mark, then each glyph). A dot runs each piece at par speed and waits at every join, and
-  the piece it's on is bright with its arrows and its name. A tap shows the next spell; casting a
-  spell makes it the one you're learning.
+  the piece it's on is bright with its arrows and its name. A tap on a piece drills it; a tap
+  anywhere else shows the next spell (outside lessons); casting a spell makes it the one you're
+  learning.
 - **While you draw:** once the school is clear, the headline says which piece you're on ("2 of 3:
   Flame"), the joins on the guide fill in as you pass them with a soft tick sound (and a buzz on
   Android), a pace dot runs at par from when you set off (or waits just ahead of your finger while
@@ -112,7 +126,8 @@ npm run icons      # redraw the app icons in public/icons/
   (one tracing finger, coalesced points), the tick sound at joins, the frame loop, and when a waiting
   update reloads.
 - `src/ui/Practice.ts` holds the practice yard's state with no DOM: the two-step cast (trace, then
-  shape, or aim for projectiles), the held spell, the last score, effects, the yard and the streak.
+  shape, or aim for projectiles), the held spell, the last score, effects, the yard, the streak,
+  the lessons, drills and the corner button.
 - `src/ui/Updates.ts` holds a downloaded update until the app says the moment is calm.
 - `src/render/Viewport.ts` maps the screen to logical units (the short side is always 360).
 - `src/render/Practice.ts` lays out and draws the yard: dummies, the school openings, the branches
@@ -120,8 +135,9 @@ npm run icons      # redraw the app icons in public/icons/
 - `src/render/Effects.ts` holds cast effects as plain data (particles, rings, bolts, lightning arcs,
   floating numbers, flash, shake), steps them and draws them.
 - `src/meta/Store.ts` wraps localStorage (keys prefixed `mage:`) so it never throws.
-- `src/meta/Versioned.ts` loads and migrates versioned saves; `src/meta/Profile.ts` and
-  `src/meta/MasterySave.ts` (each glyph's clean casts) are the saves so far.
+- `src/meta/Versioned.ts` loads and migrates versioned saves; `src/meta/Profile.ts`,
+  `src/meta/MasterySave.ts` (each glyph's clean casts) and `src/meta/LessonsSave.ts` (where you are
+  in the lessons) are the saves so far.
 - `src/meta/Backup.ts` makes, reads and applies backup files of every save key (no screen uses it yet).
 - `src/core/` holds game rules, free of drawing and DOM code:
   - `Trace.ts` resamples and normalizes a stroke, matches its shape against a template
@@ -131,6 +147,8 @@ npm run icons      # redraw the app icons in public/icons/
     spell's sigil from its school's opening plus a chain of glyphs, laid out in one shared frame.
   - `Mastery.ts` holds each glyph's stage, a spell's stage, how each stage judges a cast
     (`rulesFor`: the lane and the learning rules) and counting a cast's clean pieces.
+  - `Lessons.ts` holds the lessons, a piece on its own (`pieceSigil`, for lessons and drills),
+    passing a lesson, and which spells the yard knows.
   - `Coach.ts` names each piece, scores a trace piece by piece with a next-try hint, follows a
     stroke as it's drawn (how far along and how far it drifted), and times the walkthrough.
   - `Select.ts` builds the selection tree from the glyph chains, narrows the known sigils as a

@@ -1,9 +1,10 @@
-import { coach, Coaching, follow, Following, joinFractions } from '../core/Coach';
+import { coach, Coaching, follow, Following, joinFractions, pieceName } from '../core/Coach';
+import { currentLesson, freshLessons, goodTry, isPiece, Lesson, LESSONS, LessonProgress, pieceSigil, yardSpells } from '../core/Lessons';
 import { readShape, Shape } from '../core/Shape';
 import { Branch, selectionTree, Selector, Shared, sharedPath, TreeNode } from '../core/Select';
 import { School, Sigil, SIGILS } from '../core/Sigils';
 import { isAimed, Spell, spellOf } from '../core/Spells';
-import { landed, pathLength, Pt, TimedPt, TraceScore } from '../core/Trace';
+import { landed, pathLength, Pt, scoreTrace, TimedPt, TraceScore } from '../core/Trace';
 import { freshMastery, Mastery, record, rulesFor, Stage, STAGE_NAMES, spellStage } from '../core/Mastery';
 import { TUNING } from '../core/Tuning';
 import { YardEvent, Yard } from '../core/Yard';
@@ -23,7 +24,7 @@ import {
   spawnMuzzle,
   stepFx,
 } from '../render/Effects';
-import { practiceLayout, sigilBox, toGuide } from '../render/Practice';
+import { lessonSpots, practiceLayout, sigilBox, toGuide } from '../render/Practice';
 import { fitView, View } from '../render/Viewport';
 
 export type Phase = 'select' | 'shape';
@@ -95,7 +96,7 @@ export class PracticeState {
   /** Whether the finger has paused at a join long enough to float the choices that come next. */
   choosing = false;
   private anchor: Pt | null = null;
-  private readonly tree: TreeNode;
+  private tree: TreeNode;
   /** The live drift when each point of the stroke was drawn, for colouring it as it goes. */
   drifts: number[] = [];
   /** Joins passed on the guide while it was followed closely; each one ticks. Counts up for the whole session. */
@@ -108,13 +109,108 @@ export class PracticeState {
   /** Called whenever a trace changes the mastery, so it can be saved. */
   onMastery: ((m: Mastery) => void) | null = null;
 
+  /** Called whenever the lessons move on, so they can be saved. */
+  onLessons: ((p: LessonProgress) => void) | null = null;
+  /** The piece being drilled on its own, and the spell the walkthrough showed before. */
+  drill: { sigil: Sigil; back: Sigil } | null = null;
+  /** The spells the yard knows right now: the lesson's, the drilled piece, or the open yard's. */
+  known: Sigil[];
+  /** The furthest the finger has moved from where it went down, for telling a drag from a tap. */
+  private reach = 0;
+  /** Whether the last aim was dragged into place, for the aiming lesson. */
+  private dragged = false;
+  private pressedCorner = false;
+
+  /** `all` is every spell the open yard can hold; lessons start where `lessons` says (skipped by default). */
   constructor(
-    readonly known: Sigil[] = SIGILS,
+    readonly all: Sigil[] = SIGILS,
     public mastery: Mastery = freshMastery(),
+    public lessons: LessonProgress = { step: LESSONS.length, good: 0, skipped: true },
   ) {
-    this.tree = selectionTree(known);
+    this.known = this.spellsNow();
+    this.tree = selectionTree(this.known);
     this.selector = this.makeSelector(practiceLayout(this.view).unit);
     this.resize(this.view);
+  }
+
+  /** The lesson you're on, if any. */
+  get lesson(): Lesson | null {
+    return currentLesson(this.lessons);
+  }
+
+  private spellsNow(): Sigil[] {
+    if (this.drill) return [this.drill.sigil];
+    if (this.lesson) return this.lesson.known;
+    if (this.lessons.skipped) return this.all;
+    return yardSpells(this.lessons, this.mastery).filter((s) => this.all.includes(s));
+  }
+
+  /** Loads saved progress, as the app starts. */
+  setProgress(mastery: Mastery, lessons: LessonProgress): void {
+    this.mastery = mastery;
+    this.lessons = lessons;
+    this.refresh();
+  }
+
+  /** Brings the known spells, the walkthrough and the dummies in line with the lessons, the drill and the mastery. */
+  private refresh(): void {
+    const before = this.focus;
+    const next = this.spellsNow();
+    if (next.length !== this.known.length || next.some((s, i) => s !== this.known[i])) {
+      this.known = next;
+      this.tree = selectionTree(next);
+      this.selector = this.makeSelector(practiceLayout(this.view).unit);
+      const keep = next.indexOf(before);
+      this.focusIndex = keep >= 0 ? keep : 0;
+    }
+    this.placeDummies();
+  }
+
+  private placeDummies(): void {
+    const L = practiceLayout(this.view);
+    this.yard.place(L.field.x, L.field.y, L.field.width, L.field.height);
+    // During lessons the dummies stand clear of the guide, so you can see what you draw.
+    if (this.lesson) this.yard.arrange(lessonSpots(L, [this.lesson.sigil], this.yard.mage, this.yard.dummies.length));
+  }
+
+  private setLessons(p: LessonProgress): void {
+    this.lessons = p;
+    this.onLessons?.(p);
+    this.refresh();
+  }
+
+  /** What the button in the corner does: skip the lessons, end a drill, or start the lessons again. */
+  get corner(): { action: 'skip' | 'done' | 'lessons'; label: string } {
+    if (this.drill) return { action: 'done', label: 'Done' };
+    if (this.lesson) return { action: 'skip', label: 'Skip lessons' };
+    return { action: 'lessons', label: 'Lessons' };
+  }
+
+  private pressCorner(rng: Rng): null {
+    const action = this.corner.action;
+    this.message = null;
+    this.traceShown = false;
+    if (action === 'done') {
+      const back = this.drill!.back;
+      this.drill = null;
+      this.refresh();
+      this.focusIndex = Math.max(0, this.known.indexOf(back));
+    } else if (action === 'skip') {
+      this.setLessons({ ...this.lessons, skipped: true });
+      this.message = { title: 'Lessons skipped', detail: 'Every spell is open. Lessons are in the corner', color: '#a49eb0' };
+    } else {
+      this.setLessons(freshLessons());
+    }
+    void rng;
+    return null;
+  }
+
+  /** Drills one piece of the spell being learned, on its own. */
+  private startDrill(k: number): void {
+    const back = this.focus;
+    this.drill = { sigil: pieceSigil(back, k), back };
+    this.refresh();
+    this.focusIndex = 0;
   }
 
   private makeSelector(unit: number): Selector {
@@ -132,10 +228,11 @@ export class PracticeState {
     this.view = view;
     const L = practiceLayout(view);
     this.selector = this.makeSelector(L.unit);
-    this.yard.place(L.field.x, L.field.y, L.field.width, L.field.height);
+    this.placeDummies();
   }
 
   get focus(): Sigil {
+    if (!this.drill && this.lesson) return this.lesson.sigil;
     return this.known[this.focusIndex % this.known.length]!;
   }
 
@@ -166,6 +263,9 @@ export class PracticeState {
   }
 
   down(p: TimedPt): void {
+    const c = practiceLayout(this.view).corner;
+    this.pressedCorner = this.phase === 'select' && p.x >= c.x && p.x <= c.x + c.width && p.y >= c.y && p.y <= c.y + c.height;
+    this.reach = 0;
     this.stroke = [p];
     this.drawing = true;
     this.idle = 0;
@@ -210,6 +310,7 @@ export class PracticeState {
       s0.t = p.t;
       return;
     }
+    this.reach = Math.max(this.reach, Math.hypot(p.x - s0.x, p.y - s0.y));
     if (this.aiming) this.aimAt(p);
     const q = this.stroke[this.stroke.length - 1];
     if (q && Math.hypot(p.x - q.x, p.y - q.y) < 0.5) return;
@@ -275,6 +376,10 @@ export class PracticeState {
     this.drawing = false;
     this.reminding = false;
     const stroke = this.stroke;
+    if (this.pressedCorner && pathLength(stroke) < TUNING.coach.tapBelow) {
+      this.stroke = [];
+      return this.pressCorner(rng);
+    }
     if (this.aiming) return this.releaseAim(rng, now);
     return this.phase === 'select' ? this.releaseTrace(stroke, rng, now) : this.releaseShape(stroke, rng, now);
   }
@@ -290,9 +395,11 @@ export class PracticeState {
     }
     const picked = this.selector.resolve(stroke);
     if (!picked) {
-      // A tap moves the walkthrough on to the next spell.
+      // A tap on a piece of the walkthrough drills that piece; anywhere else it shows the next spell.
       if (pathLength(stroke) < TUNING.coach.tapBelow) {
-        this.focusIndex = (this.focusIndex + 1) % this.known.length;
+        const k = isPiece(this.focus) ? -1 : this.pieceAt(stroke[0]!);
+        if (k >= 0) this.startDrill(k);
+        else if (!this.lesson || this.drill) this.focusIndex = (this.focusIndex + 1) % this.known.length;
         this.message = null;
         this.traceShown = false;
         this.idle = 0;
@@ -301,7 +408,11 @@ export class PracticeState {
       return null;
     }
     const { sigil, score, unfinished } = picked;
-    const spell = spellOf(sigil);
+    if (!isPiece(sigil) && this.onlyTheMark(picked.stroke, sigil)) {
+      this.stroke = [];
+      this.message = { title: 'Cancelled', detail: 'Lift after a whole spell to cast it', color: '#a49eb0' };
+      return 'cancel' as const;
+    }
     const c = coach(sigil, picked.stroke, score, TUNING, rulesFor(this.stageOf(sigil)).lane);
     this.last = { sigil, score, coach: c };
     const counted = record(this.mastery, c.pieces);
@@ -309,12 +420,16 @@ export class PracticeState {
     if (Object.keys(counted.mastery.clean).some((k) => counted.mastery.clean[k] !== this.mastery.clean[k])) {
       this.mastery = counted.mastery;
       this.onMastery?.(this.mastery);
+      // Memorising Fireball after the lessons opens Meteor Swarm.
+      if (!this.drill && !this.lesson) this.refresh();
     }
     this.focusIndex = this.known.indexOf(sigil);
     this.lastAt = now;
     this.traceShown = true;
     this.tries++;
     this.streak = landed(score) ? this.streak + 1 : 0;
+    if (isPiece(sigil)) return this.releasePiece(sigil, score, c);
+    const spell = spellOf(sigil);
     const L = practiceLayout(this.view);
     const box = sigilBox(sigil);
     const centre = toGuide(L, { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 });
@@ -332,10 +447,57 @@ export class PracticeState {
     return score.outcome;
   }
 
+  /** The index of the walkthrough piece nearest a tap, if the tap is on one. */
+  private pieceAt(at: Pt): number {
+    const L = practiceLayout(this.view);
+    const s = this.focus;
+    let best = { k: -1, d: TUNING.lessons.pieceReach };
+    s.pieces.forEach((piece, k) => {
+      for (const q of s.points.slice(piece.from, piece.to + 1)) {
+        const g = toGuide(L, q);
+        const d = Math.hypot(g.x - at.x, g.y - at.y);
+        if (d < best.d) best = { k, d };
+      }
+    });
+    return best.k;
+  }
+
+  /** True when the stroke is only the school's mark: it fits the mark on its own better than the whole spell. */
+  private onlyTheMark(stroke: TimedPt[], sigil: Sigil): boolean {
+    if (sigil.pieces.length < 2) return false;
+    const mark = scoreTrace(stroke, pieceSigil(sigil, 0));
+    const whole = scoreTrace(stroke, sigil);
+    return !!mark && !!whole && mark.precision >= TUNING.fizzleBelow && mark.precision > whole.precision;
+  }
+
+  /** A piece traced on its own, in a lesson or a drill: scored and counted toward its glyph, with nothing to cast. */
+  private releasePiece(sigil: Sigil, score: TraceScore, c: Coaching) {
+    const name = pieceName(sigil.pieces[0]!);
+    const clean = c.pieces.every((p) => p.precision >= TUNING.mastery.cleanPiece);
+    let detail = this.promotedText() ?? c.hint;
+    if (this.lesson?.goal === 'trace' && !this.drill && clean) detail = this.lessonGood() ?? detail;
+    this.promoted = [];
+    this.message = { title: `${name} ${Math.round(c.weakest.precision * 100)}%${clean ? ' · clean' : ''}`, detail, color: clean ? OUTCOME_COLORS.clean : OUTCOME_COLORS.fizzle };
+    return score.outcome;
+  }
+
+  /** Counts a good try in the lesson; returns the words to show for it. */
+  private lessonGood(): string | null {
+    const lesson = this.lesson;
+    if (!lesson) return null;
+    const { progress, passed } = goodTry(this.lessons);
+    this.setLessons(progress);
+    if (!passed) return `Good! ${progress.good} of ${TUNING.lessons.passAfter}`;
+    const next = this.lesson;
+    if (next) return `Lesson passed! Next: ${next.title}`;
+    return 'Lessons done. Every spell but Meteor Swarm is open';
+  }
+
   /** Lifting while aiming: fire from your mage at where the finger is, or let the spell go when the finger is on your mage. */
   private releaseAim(rng: Rng, now: number) {
     const held = this.held!;
     const aim = this.aim;
+    this.dragged = this.reach >= TUNING.lessons.dragAtLeast;
     this.aim = null;
     this.stroke = [];
     if (!aim) {
@@ -412,7 +574,14 @@ export class PracticeState {
     this.phase = 'select';
     this.lastAt = now;
     this.traceShown = false;
-    this.message = { title: res.text, detail: this.promotedText() ?? this.last?.coach.hint ?? scoreLine(score), color: OUTCOME_COLORS[score.outcome] };
+    const lesson = this.lesson;
+    const hit = v.kind === 'bolt' && v.hit;
+    const good =
+      !!lesson &&
+      spell.sigil === lesson.sigil &&
+      (lesson.goal === 'cast' || (lesson.goal === 'fire' && hit) || (lesson.goal === 'aim' && hit && this.dragged && shape.kind === 'line'));
+    const words = (good ? this.lessonGood() : null) ?? this.promotedText() ?? this.last?.coach.hint ?? scoreLine(score);
+    this.message = { title: res.text, detail: words, color: OUTCOME_COLORS[score.outcome] };
     this.promoted = [];
     return 'cast' as const;
   }

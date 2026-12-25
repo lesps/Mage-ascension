@@ -4,6 +4,8 @@ import { MemoryStore, readJson } from '../src/meta/Store';
 import { Format, loadSave, writeSave } from '../src/meta/Versioned';
 import { PROFILE, Profile } from '../src/meta/Profile';
 import { MASTERY, MasterySave } from '../src/meta/MasterySave';
+import { LESSONS_SAVE, LessonsSave } from '../src/meta/LessonsSave';
+import { LESSONS } from '../src/core/Lessons';
 import { applyBackup, BACKUP_VERSION, makeBackup, parseBackup, SAVE_KEYS } from '../src/meta/Backup';
 import { RUNS } from './props';
 
@@ -138,6 +140,30 @@ describe('mastery save', () => {
         s.save('mastery', JSON.stringify({ version: 1, clean: junk }));
         const m = MasterySave.load(s);
         for (const v of Object.values(m.clean)) expect(Number.isInteger(v) && v > 0).toBe(true);
+      }),
+      { numRuns: RUNS },
+    );
+  });
+});
+
+describe('lessons save', () => {
+  it('starts at the first lesson, reads back what it wrote, and is part of every backup', () => {
+    const s = new MemoryStore();
+    expect(LessonsSave.load(s)).toEqual({ step: 0, good: 0, skipped: false });
+    LessonsSave.save(s, { step: 4, good: 2, skipped: false });
+    expect(LessonsSave.load(s)).toEqual({ step: 4, good: 2, skipped: false });
+    expect(SAVE_KEYS).toContain(LESSONS_SAVE.key);
+  });
+
+  it('repairs anything it can’t trust instead of throwing', () => {
+    fc.assert(
+      fc.property(fc.anything(), fc.anything(), fc.anything(), (step, good, skipped) => {
+        const s = new MemoryStore();
+        s.save('lessons', JSON.stringify({ version: 1, step, good, skipped }));
+        const p = LessonsSave.load(s);
+        expect(Number.isInteger(p.step) && p.step >= 0 && p.step <= LESSONS.length).toBe(true);
+        expect(Number.isInteger(p.good) && p.good >= 0).toBe(true);
+        expect(typeof p.skipped).toBe('boolean');
       }),
       { numRuns: RUNS },
     );
