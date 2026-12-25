@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.9 (2026-12-25)
+
+- In the lessons for a single piece (the flame and each mark), the line at the bottom no longer
+  offers to drill a piece, since the lesson already is one.
+
 ## 0.3.8 (2026-12-25)
 
 The rest of the training plan.
