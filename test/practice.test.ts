@@ -2,13 +2,14 @@ import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
 import { drawPractice, FRAME, headline, practiceLayout, reminderSpots, toGuide } from '../src/render/Practice';
 import { fitView, View } from '../src/render/Viewport';
-import { ABJURATION_OPENING, EVOCATION_OPENING, FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, METEOR_SWARM, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
+import { ABJURATION_OPENING, EVOCATION_OPENING, GLYPHS, FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, METEOR_SWARM, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
 import { pathLength, resample, TimedPt } from '../src/core/Trace';
-import { PracticeState } from '../src/ui/Practice';
+import { PracticeState, scoreLine } from '../src/ui/Practice';
 import { stubCanvas, textEdges, fontSize } from './canvasStub';
 import { seeded } from './seeded';
 import { RUNS } from './props';
 import { TUNING } from '../src/core/Tuning';
+import { freshMastery, Mastery } from '../src/core/Mastery';
 
 const SCREENS = [
   [375, 667],
@@ -47,8 +48,11 @@ function circle(st: PracticeState, c: { x: number; y: number }, r: number): void
   for (let i = 1; i <= 40; i++) st.move({ x: c.x + r * Math.cos((i / 40) * 2 * Math.PI), y: c.y + r * Math.sin((i / 40) * 2 * Math.PI), t: i * 10 });
 }
 
-function state(view: View = fitView(390, 844)): PracticeState {
-  const st = new PracticeState();
+/** Every glyph memorised: spells judged on full terms, with the clock, fizzles and backfires. */
+const MEMORISED: Mastery = { clean: Object.fromEntries(GLYPHS.map((g) => [g.id, TUNING.mastery.memorisedAt])) };
+
+function state(view: View = fitView(390, 844), mastery: Mastery = freshMastery()): PracticeState {
+  const st = new PracticeState(SIGILS, mastery);
   st.resize(view);
   return st;
 }
@@ -85,7 +89,7 @@ describe('practice layout', () => {
 
 describe('casting in the practice yard', () => {
   it('holds a spell traced cleanly, then casts it when its shape lands', () => {
-    const st = state();
+    const st = state(undefined, MEMORISED);
     trace(st, FIRE_BOLT);
     expect(st.release(seeded(1), 0)).toBe('overchannel');
     expect(st.phase).toBe('shape');
@@ -136,7 +140,7 @@ describe('casting in the practice yard', () => {
   });
 
   it('ends a sloppy trace there, without asking for a shape', () => {
-    const st = state();
+    const st = state(undefined, MEMORISED);
     trace(st, FIRE_BOLT, FIRE_BOLT.parSeconds, 30);
     const r = st.release(seeded(1), 0);
     expect(['fizzle', 'backfire']).toContain(r);
@@ -183,7 +187,7 @@ describe('learning a sigil', () => {
     const st = state();
     expect(st.focus).toBe(SIGILS[0]);
     expect(headline(st).title).toBe(SIGILS[0]!.name);
-    expect(headline(st).detail).toMatch(/tap/i);
+    expect(headline(st).detail).toBe('Learning: 5 clean casts to Practised');
     for (let k = 1; k <= SIGILS.length; k++) {
       st.down({ x: 100, y: 500, t: 0 });
       st.release(seeded(1), 0);
@@ -209,7 +213,7 @@ describe('learning a sigil', () => {
   });
 
   it('tells you after a miss which piece to work on and what to try', () => {
-    const st = state();
+    const st = state(undefined, MEMORISED);
     trace(st, FIRE_BOLT, FIRE_BOLT.parSeconds, 30);
     st.release(seeded(1), 0);
     const c = st.last!.coach;
@@ -466,7 +470,7 @@ describe('the school-mark reminder', () => {
   });
 
   it('lets you draw from the same press, without counting the hold against your speed', () => {
-    const st = state();
+    const st = state(undefined, MEMORISED);
     const L = practiceLayout(st.view);
     const pts = resample(FIRE_BOLT.points, 150).map((p, i) => ({ ...toGuide(L, p), t: 2000 + (i / 149) * FIRE_BOLT.parSeconds * 1000 }));
     st.down({ ...pts[0]!, t: 0 });
@@ -571,3 +575,39 @@ describe('drawing the practice yard', () => {
 function WARDING_BOND_OR(all: Sigil[]): Sigil {
   return all.find((s) => s.id === 'warding-bond')!;
 }
+
+describe('learning a spell', () => {
+  it('casts a shaky Fire Bolt anyway while it’s being learned, at reduced power', () => {
+    const st = state();
+    trace(st, FIRE_BOLT, FIRE_BOLT.parSeconds * 4, 30);
+    expect(st.release(seeded(1), 0)).toBe('clean');
+    expect(st.phase).toBe('shape');
+    expect(st.held!.score.power).toBeLessThan(1);
+    expect(headline(st).title).toMatch(/Learning cast, \d+% power/);
+    expect(scoreLine(st.last!.score)).toMatch(/^Learning/);
+  });
+
+  it('counts clean pieces toward each glyph, saves them, and says when a glyph moves up', () => {
+    const st = state();
+    const saved: Mastery[] = [];
+    st.onMastery = (m) => saved.push(m);
+    for (let i = 0; i < TUNING.mastery.practisedAt; i++) {
+      trace(st, FIRE_BOLT);
+      st.release(seeded(i), i);
+      aimAt(st, st.yard.dummies[3]!);
+      st.release(seeded(i), i + 0.5);
+    }
+    expect(saved).toHaveLength(TUNING.mastery.practisedAt);
+    expect(st.stageOf(FIRE_BOLT)).toBe('practised');
+    expect(headline(st).detail).toMatch(/Evocation mark and Flame now Practised/);
+    st.message = null;
+    expect(headline(st).detail).toBe(`Practised: ${TUNING.mastery.memorisedAt - TUNING.mastery.practisedAt} clean casts to Memorised`);
+  });
+
+  it('judges a Practised spell on full terms: the clock counts and a sloppy trace fizzles', () => {
+    const practised: Mastery = { clean: Object.fromEntries(GLYPHS.map((g) => [g.id, TUNING.mastery.practisedAt])) };
+    const st = state(undefined, practised);
+    trace(st, FIRE_BOLT, FIRE_BOLT.parSeconds, 30);
+    expect(['fizzle', 'backfire']).toContain(st.release(seeded(1), 0));
+  });
+});

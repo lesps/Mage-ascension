@@ -3,7 +3,8 @@ import { readShape, Shape } from '../core/Shape';
 import { Branch, selectionTree, Selector, Shared, sharedPath, TreeNode } from '../core/Select';
 import { School, Sigil, SIGILS } from '../core/Sigils';
 import { isAimed, Spell, spellOf } from '../core/Spells';
-import { pathLength, Pt, TimedPt, TraceScore } from '../core/Trace';
+import { landed, pathLength, Pt, TimedPt, TraceScore } from '../core/Trace';
+import { freshMastery, Mastery, record, rulesFor, Stage, STAGE_NAMES, spellStage } from '../core/Mastery';
 import { TUNING } from '../core/Tuning';
 import { YardEvent, Yard } from '../core/Yard';
 import {
@@ -42,6 +43,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 /** The numbers behind a trace: precision, speed, power and time. */
 export function scoreLine(s: TraceScore): string {
   const power = `${s.power < 0 ? '−' : ''}${Math.abs(s.power).toFixed(1)}×`;
+  if (s.learning) return `Learning · Precision ${pct(s.precision)} · Power ${power} · ${s.seconds.toFixed(1)} s`;
   return `Precision ${pct(s.precision)} · Speed ${pct(s.speed)} · Power ${power} · ${s.seconds.toFixed(1)} s`;
 }
 
@@ -101,16 +103,35 @@ export class PracticeState {
   private passed = 0;
   private followedAt = 0;
 
-  constructor(readonly known: Sigil[] = SIGILS) {
+  /** Glyphs moved up a stage by the last trace, for the words after the cast. */
+  promoted: { name: string; stage: Stage }[] = [];
+  /** Called whenever a trace changes the mastery, so it can be saved. */
+  onMastery: ((m: Mastery) => void) | null = null;
+
+  constructor(
+    readonly known: Sigil[] = SIGILS,
+    public mastery: Mastery = freshMastery(),
+  ) {
     this.tree = selectionTree(known);
-    this.selector = new Selector(known, practiceLayout(this.view).unit);
+    this.selector = this.makeSelector(practiceLayout(this.view).unit);
     this.resize(this.view);
+  }
+
+  private makeSelector(unit: number): Selector {
+    const sel = new Selector(this.known, unit);
+    sel.rulesFor = (s) => rulesFor(this.stageOf(s));
+    return sel;
+  }
+
+  /** A spell's mastery stage: its least practised piece's. */
+  stageOf(s: Sigil): Stage {
+    return spellStage(this.mastery, s);
   }
 
   resize(view: View): void {
     this.view = view;
     const L = practiceLayout(view);
-    this.selector = new Selector(this.known, L.unit);
+    this.selector = this.makeSelector(L.unit);
     this.yard.place(L.field.x, L.field.y, L.field.width, L.field.height);
   }
 
@@ -281,26 +302,32 @@ export class PracticeState {
     }
     const { sigil, score, unfinished } = picked;
     const spell = spellOf(sigil);
-    const c = coach(sigil, picked.stroke, score);
+    const c = coach(sigil, picked.stroke, score, TUNING, rulesFor(this.stageOf(sigil)).lane);
     this.last = { sigil, score, coach: c };
+    const counted = record(this.mastery, c.pieces);
+    this.promoted = counted.promoted;
+    if (Object.keys(counted.mastery.clean).some((k) => counted.mastery.clean[k] !== this.mastery.clean[k])) {
+      this.mastery = counted.mastery;
+      this.onMastery?.(this.mastery);
+    }
     this.focusIndex = this.known.indexOf(sigil);
     this.lastAt = now;
     this.traceShown = true;
     this.tries++;
-    const landed = score.outcome === 'clean' || score.outcome === 'overchannel';
-    this.streak = landed ? this.streak + 1 : 0;
+    this.streak = landed(score) ? this.streak + 1 : 0;
     const L = practiceLayout(this.view);
     const box = sigilBox(sigil);
     const centre = toGuide(L, { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 });
     const off = { x: stroke[0]!.x - toGuide(L, sigil.points[0]!).x, y: stroke[0]!.y - toGuide(L, sigil.points[0]!).y };
     spawnCast(this.fx, score.outcome, { x: centre.x + off.x, y: centre.y + off.y }, Math.min(1.2, ((box.maxY - box.minY) * L.unit) / 240), rng);
-    if (!landed) {
-      this.message = { title: `${OUTCOME_WORDS[score.outcome]}: ${spell.name}`, detail: c.hint, color: OUTCOME_COLORS[score.outcome] };
+    if (score.outcome === 'fizzle' || score.outcome === 'backfire') {
+      this.message = { title: `${OUTCOME_WORDS[score.outcome]}: ${spell.name}`, detail: this.promotedText() ?? c.hint, color: OUTCOME_COLORS[score.outcome] };
       return score.outcome;
     }
     this.held = { spell, score };
     this.phase = 'shape';
-    const title = unfinished ? `${spell.name} · ${unfinished.name} unfinished` : `${spell.name} · ${OUTCOME_WORDS[score.outcome]}`;
+    const how = score.learning ? `Learning cast, ${Math.round(score.power * 100)}% power` : OUTCOME_WORDS[score.outcome];
+    const title = unfinished ? `${spell.name} · ${unfinished.name} unfinished` : `${spell.name} · ${how}`;
     this.message = { title, detail: spell.prompt, color: OUTCOME_COLORS[score.outcome] };
     return score.outcome;
   }
@@ -385,7 +412,8 @@ export class PracticeState {
     this.phase = 'select';
     this.lastAt = now;
     this.traceShown = false;
-    this.message = { title: res.text, detail: this.last?.coach.hint ?? scoreLine(score), color: OUTCOME_COLORS[score.outcome] };
+    this.message = { title: res.text, detail: this.promotedText() ?? this.last?.coach.hint ?? scoreLine(score), color: OUTCOME_COLORS[score.outcome] };
+    this.promoted = [];
     return 'cast' as const;
   }
 
@@ -437,6 +465,14 @@ export class PracticeState {
         spawnFloater(this.fx, at(e.dummy), 'Dispelled', '#c9a8ff', 14);
         break;
     }
+  }
+
+  /** "Flame now Practised", for glyphs the last trace moved up a stage. */
+  private promotedText(): string | null {
+    if (!this.promoted.length) return null;
+    const names = this.promoted.map((p) => p.name);
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]!;
+    return `${list} now ${STAGE_NAMES[this.promoted[this.promoted.length - 1]!.stage]}!`;
   }
 
   /** How long the finger has drawn, in logical units (for the screen's hints). */

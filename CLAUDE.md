@@ -21,6 +21,9 @@ design lives in the Claude Doc "Mage progression roguelike: design"; work goes m
   cross in their first half, with four choices or fewer per join (tests check all of these). The
   first glyph after a school's mark names the element. A spell that contains another starts with its
   chain (Fireball starts with Fire Bolt).
+- Mastery belongs to glyphs (`src/core/Mastery.ts`): a spell's stage is its least practised piece's,
+  and `rulesFor(stage)` sets the lane and whether it's judged as Learning (always casts, no clock).
+  Compare spells at lift on strict terms, then score the pick by its own stage.
 - Keep each point's timestamp (`TimedPt`) through selection and scoring.
 - Effects take a random source (`Rng`) so tests can seed them.
 - Draw in logical units from `src/render/Viewport.ts`: the short side of the screen is 360 units in

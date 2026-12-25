@@ -1,4 +1,5 @@
 import { demoAt, demoSeconds, joinFractions, pieceName } from '../core/Coach';
+import { spellToNext, Stage, STAGE_NAMES } from '../core/Mastery';
 import { OPENINGS, School, Sigil, SIGILS } from '../core/Sigils';
 import { pathLength, Pt, resample } from '../core/Trace';
 import { TUNING } from '../core/Tuning';
@@ -128,12 +129,12 @@ const alpha = (hex: string, a: number) => {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 };
 
-/** A guide band with a thin line down its middle. */
-function guideLine(ctx: CanvasRenderingContext2D, pts: Pt[], color: string, strength: number): void {
+/** A guide band with a thin line down its middle. The band is the lane: anywhere inside it counts as on the line. */
+function guideLine(ctx: CanvasRenderingContext2D, pts: Pt[], color: string, strength: number, width = 22): void {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = alpha(color, 0.14 * strength);
-  ctx.lineWidth = 22;
+  ctx.lineWidth = width;
   polyline(ctx, pts);
   ctx.strokeStyle = alpha(color, 0.5 * strength);
   ctx.lineWidth = 1.5;
@@ -428,7 +429,8 @@ function drawPath(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, L: 
   const color = SCHOOL_COLORS[sh.sigil.school];
   const locked = st.selector.locked;
   const path = resample(sh.sigil.points, Math.round(Math.min(160, Math.max(40, pathLength(sh.sigil.points) * 7)))).map(place);
-  guideLine(ctx, path, color, locked ? 1.4 : 1.1);
+  const stage = st.stageOf(sh.sigil);
+  guideLine(ctx, path, color, locked ? 1.4 : 1.1, laneWidth(stage));
   arrows(ctx, path, alpha(color, 0.6), 10);
   const taken: Box[] = [];
   const end = path[path.length - 1]!;
@@ -462,7 +464,9 @@ function drawPath(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, L: 
     ctx.fill();
     ctx.stroke();
   }
-  comet(ctx, path, (now - st.stroke[0]!.t) / 1000 / sh.sigil.parSeconds);
+  // While learning there's no clock: the light waits a little ahead of your finger instead of racing at par.
+  const lead = TUNING.mastery.leadUnits / (pathLength(sh.sigil.points) * L.unit);
+  comet(ctx, path, stage === 'learning' ? Math.min(1, at + lead) : (now - st.stroke[0]!.t) / 1000 / sh.sigil.parSeconds);
   if (locked) label(ctx, v, locked.name, end, color, taken);
   if (st.choosing) drawChoices(ctx, v, st, st.stroke[st.stroke.length - 1]!);
 }
@@ -630,7 +634,8 @@ function drawWalkthrough(ctx: CanvasRenderingContext2D, v: View, st: PracticeSta
   const d = demoAt(s, st.idle % demoSeconds(s));
   const taken: Box[] = [];
   const weak = st.last?.sigil === s && st.last.coach.weakest.precision < TUNING.overchannelPrecision ? st.last.coach.weakest : null;
-  guideLine(ctx, pts, color, 0.45);
+  const width = laneWidth(st.stageOf(s));
+  guideLine(ctx, pts, color, 0.45, width);
   s.pieces.forEach((p, k) => {
     const own = slice(k);
     if (weak && weak.name === pieceName(p)) {
@@ -639,7 +644,7 @@ function drawWalkthrough(ctx: CanvasRenderingContext2D, v: View, st: PracticeSta
       polyline(ctx, own);
       label(ctx, v, `${weak.name} ${Math.round(weak.precision * 100)}%`, own[Math.floor(own.length / 2)]!, COLORS.near, taken);
     }
-    if (k <= d.piece) guideLine(ctx, own, color, k === d.piece ? 1.4 : 0.9);
+    if (k <= d.piece) guideLine(ctx, own, color, k === d.piece ? 1.4 : 0.9, width);
     if (k === d.piece) arrows(ctx, own, alpha(color, 0.75), 10);
   });
   // Number each piece where it starts.
@@ -701,6 +706,19 @@ function drawShape(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, si
   polyline(ctx, st.stroke);
 }
 
+/** The lane's width on screen at a mastery stage: twice how far from the line still counts as on it. */
+export const laneWidth = (stage: Stage): number => 2 * TUNING.mastery.lane[stage];
+
+/** Where the spell being learned stands, under its name when idle. */
+export function stageLine(st: PracticeState): string {
+  const s = st.focus;
+  const stage = st.stageOf(s);
+  const left = spellToNext(st.mastery, s);
+  if (left === null) return 'Memorised: cast it from memory';
+  const next = stage === 'learning' ? 'Practised' : 'Memorised';
+  return `${STAGE_NAMES[stage]}: ${left} clean ${left === 1 ? 'cast' : 'casts'} to ${next}`;
+}
+
 /** The words at the top: what to do, or what just happened. */
 export function headline(st: PracticeState): { title: string; detail: string; color: string } {
   if (st.phase === 'select' && st.drawing) {
@@ -725,7 +743,7 @@ export function headline(st: PracticeState): { title: string; detail: string; co
     return { title, detail: `${k + 1} of ${pieces.length}: ${name}`, color };
   }
   if (st.message) return st.message;
-  return { title: st.focus.name, detail: 'Follow the dot. Tap for another spell', color: SCHOOL_COLORS[st.focus.school] };
+  return { title: st.focus.name, detail: stageLine(st), color: SCHOOL_COLORS[st.focus.school] };
 }
 
 /** Draws the practice yard in logical units. `now` is in milliseconds, on the same clock as the state's `lastAt`. */
@@ -757,4 +775,5 @@ export function drawPractice(ctx: CanvasRenderingContext2D, v: View, st: Practic
   if (st.streak > 1) text(ctx, `Streak ${st.streak}`, 10, v.height - 12, '11px system-ui, sans-serif', COLORS.faint, 'left');
   if (st.phase === 'shape' && !st.drawing) text(ctx, st.aiming ? 'Tap your mage to let it go' : 'Tap to let it go', mid, v.height - 12, '11px system-ui, sans-serif', COLORS.faint);
   else if (st.phase === 'select' && !st.drawing && st.message && st.last) text(ctx, scoreLine(st.last.score), mid, v.height - 30, '11px system-ui, sans-serif', COLORS.faint);
+  else if (st.phase === 'select' && !st.drawing && !st.message) text(ctx, 'Follow the dot · Tap for another spell', mid, v.height - 30, '11px system-ui, sans-serif', COLORS.faint);
 }

@@ -4,7 +4,7 @@ export const BACKUP_FORMAT = 'mage-save';
 export const BACKUP_VERSION = 1;
 
 /** Every key the game saves. A backup must hold them all; add new keys here. */
-export const SAVE_KEYS = ['profile'] as const;
+export const SAVE_KEYS = ['profile', 'mastery'] as const;
 export type SaveKey = (typeof SAVE_KEYS)[number];
 
 export interface BackupFile {

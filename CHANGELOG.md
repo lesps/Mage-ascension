@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.7 (2026-12-25)
+
+The first part of the training plan, after your feel test of 0.3.6 ("too difficult to do").
+
+- Mastery stages arrive early from milestone 6: each glyph is Learning, then Practised after 5
+  clean casts, then Memorised after 10, counted wherever it appears and saved on the device (new
+  `mastery` save key, in backups). A spell is at the stage of its least practised piece.
+- A Learning spell always casts once recognised, at 30% to full power set by precision, with no
+  fizzle, backfire or overchannel. Fizzles, backfires and the clock switch on at Practised.
+- No clock while learning: speed doesn't count, and the guide's light waits just ahead of your
+  finger instead of racing at par.
+- A lane that narrows: the guide's band is the tolerance, about 3 mm either side of the line while
+  Learning, 2 mm at Practised and 1.5 mm at Memorised.
+- The idle yard says how many clean casts a spell needs for its next stage, and the words after a
+  cast say when a glyph moves up.
+- In a simulated careful beginner's hand (3.5 mm off, three times par), Fire Bolt now casts every
+  time, and 78% of tries are clean on their own merits, against none under 0.3.6's rules.
+
 ## 0.3.6 (2026-12-23)
 
 A cancel, and a long test spell, after your feel test of 0.3.5.

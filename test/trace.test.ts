@@ -159,3 +159,39 @@ describe('outcomes', () => {
     expect(powerOf('clean', TUNING.overchannelAt)).toBeCloseTo(TUNING.power.cleanMax);
   });
 });
+
+describe('the lane and the learning stage', () => {
+  const wobbly = (seconds: number) => traceOf(FIRE_BOLT, { size: 380, wobble: 0.06, seconds });
+
+  it('counts anything inside the lane as on the line', () => {
+    const strict = scoreTrace(wobbly(FIRE_BOLT.parSeconds), FIRE_BOLT)!;
+    const lane = scoreTrace(wobbly(FIRE_BOLT.parSeconds), FIRE_BOLT, TUNING, { lane: 18, learning: false })!;
+    expect(lane.precision).toBeGreaterThan(strict.precision);
+    const perfect = scoreTrace(traceOf(FIRE_BOLT, { size: 380, seconds: FIRE_BOLT.parSeconds }), FIRE_BOLT)!;
+    expect(perfect.precision).toBe(1);
+  });
+
+  it('always casts while learning, with precision setting the power and no overchannel', () => {
+    const learning = { lane: 0, learning: true };
+    fc.assert(
+      fc.property(fc.double({ min: 0, max: 0.4, noNaN: true }), fc.double({ min: 0, max: Math.PI * 2, noNaN: true }), (wobble, phase) => {
+        const s = scoreTrace(traceOf(FIRE_BOLT, { size: 380, wobble, phase, seconds: 3 }), FIRE_BOLT, TUNING, learning)!;
+        expect(s.outcome).toBe('clean');
+        expect(s.power).toBeGreaterThanOrEqual(TUNING.mastery.learningPower);
+        expect(s.power).toBeLessThanOrEqual(1);
+        expect(s.learning).toBe(true);
+        const strict = scoreTrace(traceOf(FIRE_BOLT, { size: 380, wobble, phase, seconds: 3 }), FIRE_BOLT)!;
+        expect(s.assisted).toBe(strict.precision < TUNING.fizzleBelow);
+      }),
+      { numRuns: RUNS },
+    );
+  });
+
+  it('doesn’t count speed while learning', () => {
+    const learning = { lane: 0, learning: true };
+    const quick = scoreTrace(wobbly(FIRE_BOLT.parSeconds), FIRE_BOLT, TUNING, learning)!;
+    const slow = scoreTrace(wobbly(FIRE_BOLT.parSeconds * 6), FIRE_BOLT, TUNING, learning)!;
+    expect(slow.power).toBe(quick.power);
+    expect(slow.quality).toBe(quick.quality);
+  });
+});

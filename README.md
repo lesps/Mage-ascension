@@ -46,6 +46,23 @@ from your staff and bursts when it arrives), Shield (a ward that soaks damage) a
 meteors fall from the sky onto it. Damage rolls the SRD dice (1d10, 8d6) times
 the trace's power, and the dummies show numbers, flinch, burn and crackle.
 
+Learning is staged. Every glyph (each school's mark counts as one) has a mastery stage that rises
+as you cast it cleanly: Learning, then Practised after 5 clean casts, then Memorised after 10. A
+piece counts as clean at 60% precision, and it counts wherever it appears, so the flame in Fireball
+counts toward Fire Bolt too. A spell is at the stage of its least practised piece, and that sets
+how it's judged:
+
+- **Learning:** the spell always casts once it's recognised, at 30% to full power set by
+  precision; it can't fizzle, backfire or overchannel. Speed doesn't count, and the guide's light
+  waits a little ahead of your finger instead of racing at par.
+- **Practised and Memorised:** the clock, fizzles, backfires and overchannelling switch on.
+- **The lane:** the guide's band is the tolerance. Anywhere inside it counts as on the line: about
+  3 mm either side of the line while Learning, 2 mm at Practised and 1.5 mm at Memorised.
+
+Under a spell's name, the idle yard says where it stands ("Learning: 3 clean casts to Practised"),
+and the words after a cast say when a glyph moves up. Stages are saved on the device (the
+`mastery` save key); 0.3.6 and earlier saved no progress, so everyone starts at Learning.
+
 Learning a sigil is guided piece by piece:
 
 - **Walkthrough:** when idle, the yard shows the spell you're learning with its pieces numbered (the
@@ -54,20 +71,22 @@ Learning a sigil is guided piece by piece:
   spell makes it the one you're learning.
 - **While you draw:** once the school is clear, the headline says which piece you're on ("2 of 3:
   Flame"), the joins on the guide fill in as you pass them with a soft tick sound (and a buzz on
-  Android), a pace dot runs at par from when you set off, and your stroke turns orange then red
+  Android), a pace dot runs at par from when you set off (or waits just ahead of your finger while
+  Learning), and your stroke turns orange then red
   where it drifts from the guide, with a warning at the top.
 - **After a try:** your trace is coloured piece by piece with each piece's score, the weakest is
   named, and the headline gives one thing to try next (slow down through a piece, follow its arrows,
   draw quicker, or tighten a piece to overchannel). The walkthrough then highlights the weakest
   piece. Per-piece scores cut the stroke where it reaches each join, so a piece drawn too long
-  doesn't push its error onto the next; the cast itself is still scored on the whole stroke.
+  doesn't push its error onto the next; the cast itself is still scored on the whole stroke. While
+  Learning the hint never asks for speed.
 
 All eight schools have their marks designed already (each starts off in its own direction and has
 its own curved shape), so schools added later can't make an early mark ambiguous.
 
 Sigils follow the grammar in the sigil compression design: each is a school opening plus a chain of
 glyphs joined at sharp corners, so a later milestone can swap a mastered glyph for a short seal.
-There are no enemies, mana or saving yet; milestone 4 adds the first fight.
+There are no enemies or mana yet; milestone 4 adds the first fight.
 
 ## Stack
 
@@ -101,13 +120,17 @@ npm run icons      # redraw the app icons in public/icons/
 - `src/render/Effects.ts` holds cast effects as plain data (particles, rings, bolts, lightning arcs,
   floating numbers, flash, shake), steps them and draws them.
 - `src/meta/Store.ts` wraps localStorage (keys prefixed `mage:`) so it never throws.
-- `src/meta/Versioned.ts` loads and migrates versioned saves; `src/meta/Profile.ts` is the only save so far.
+- `src/meta/Versioned.ts` loads and migrates versioned saves; `src/meta/Profile.ts` and
+  `src/meta/MasterySave.ts` (each glyph's clean casts) are the saves so far.
 - `src/meta/Backup.ts` makes, reads and applies backup files of every save key (no screen uses it yet).
 - `src/core/` holds game rules, free of drawing and DOM code:
   - `Trace.ts` resamples and normalizes a stroke, matches its shape against a template
-    (`matchShape`) and scores the spell from that (`scoreSpell`: speed, outcome, power).
+    (`matchShape`, with the lane) and scores the spell from that (`scoreSpell`: speed, outcome,
+    power, or the learning rules).
   - `Sigils.ts` defines glyphs (one stroke each in its own box from -1 to 1) and builds each
     spell's sigil from its school's opening plus a chain of glyphs, laid out in one shared frame.
+  - `Mastery.ts` holds each glyph's stage, a spell's stage, how each stage judges a cast
+    (`rulesFor`: the lane and the learning rules) and counting a cast's clean pieces.
   - `Coach.ts` names each piece, scores a trace piece by piece with a next-try hint, follows a
     stroke as it's drawn (how far along and how far it drifted), and times the walkthrough.
   - `Select.ts` builds the selection tree from the glyph chains, narrows the known sigils as a
@@ -119,5 +142,6 @@ npm run icons      # redraw the app icons in public/icons/
   - `Yard.ts` is the practice yard's rules: dummies, your mage's spot, what an aimed spell would hit,
     damage, wards, bonds, dispelling, and bolts and Fireball streaks in flight.
   - `Tuning.ts` holds every scoring, selection, coaching and shape threshold.
-- `test/` holds the tests (`traceKit.ts` makes synthetic finger traces, `canvasStub.ts` records drawn
+- `test/` holds the tests (`traceKit.ts` makes synthetic finger traces, `beginnerKit.ts` a
+  simulated hand that `beginner.test.ts` uses to print clean-cast rates by stage, `canvasStub.ts` records drawn
   text, `seeded.ts` is a seeded random source); `scripts/make-icons.mjs` draws the icons.

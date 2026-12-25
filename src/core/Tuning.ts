@@ -75,6 +75,21 @@ export const TUNING = {
     demoPause: 0.45,
     demoTail: 1.2,
   },
+  /**
+   * Mastery stages, per glyph: Learning, then Practised after `practisedAt` clean casts of it, then
+   * Memorised after `memorisedAt`. A piece is clean when its precision is at least `cleanPiece`.
+   */
+  mastery: {
+    practisedAt: 5,
+    memorisedAt: 10,
+    cleanPiece: 0.6,
+    /** How far from the guide's line (logical units, about 0.17 mm each) still counts as perfect: the lane, at each stage. */
+    lane: { learning: 18, practised: 12, memorised: 9 },
+    /** While learning, a recognised spell always casts: at this share of its power at 0 precision, up to full. */
+    learningPower: 0.3,
+    /** While learning, the guide's light waits this many logical units ahead of the finger. */
+    leadUnits: 60,
+  },
   /** Aiming a projectile from your mage (see Practice.ts). */
   aim: {
     /** Lifting within this many logical units of your mage lets the spell go instead of firing it. */
