@@ -106,6 +106,14 @@ export class Yard {
     });
   }
 
+  /** Moves the dummies to these spots (one each, in order), keeping everything else about them. */
+  arrange(spots: Pt[]): void {
+    spots.forEach((at, id) => {
+      const d = this.dummies[id];
+      if (d) Object.assign(d, { x: at.x, y: at.y });
+    });
+  }
+
   /** Dummies a ray from `from` through `to` passes, nearest first, with how far along it each is. */
   private along(from: Pt, to: Pt): { d: Dummy; t: number }[] {
     const len = Math.hypot(to.x - from.x, to.y - from.y) || 1;

@@ -1,5 +1,6 @@
 import { demoAt, demoSeconds, joinFractions, pieceName } from '../core/Coach';
 import { spellToNext, Stage, STAGE_NAMES } from '../core/Mastery';
+import { LESSONS } from '../core/Lessons';
 import { OPENINGS, School, Sigil, SIGILS } from '../core/Sigils';
 import { pathLength, Pt, resample } from '../core/Trace';
 import { TUNING } from '../core/Tuning';
@@ -79,6 +80,8 @@ export interface PracticeLayout {
   gy: number;
   /** Where the dummies stand and spells land. */
   field: { x: number; y: number; width: number; height: number };
+  /** The button in the top right corner (skip the lessons, end a drill, or start the lessons again). */
+  corner: { x: number; y: number; width: number; height: number };
 }
 
 export function practiceLayout(v: View): PracticeLayout {
@@ -93,7 +96,39 @@ export function practiceLayout(v: View): PracticeLayout {
   const gx = v.width / 2 - ((FRAME.minX + FRAME.maxX) / 2) * unit;
   const gy = (top + bottom) / 2 - ((FRAME.minY + FRAME.maxY) / 2) * unit;
   const field = { x: 20, y: detailY + 40, width: v.width - 40, height: v.height - detailY - 40 - 50 };
-  return { titleY, resultY, detailY, unit, gx, gy, field };
+  const corner = { x: v.width - 92, y: 8, width: 86, height: 36 };
+  return { titleY, resultY, detailY, unit, gx, gy, field, corner };
+}
+
+/**
+ * Where the dummies stand during lessons: clear of the guide of the spell being taught. In a row
+ * between the guides and your mage when there's room, otherwise in columns either side of them.
+ */
+export function lessonSpots(L: PracticeLayout, sigils: Sigil[], mage: Pt, n: number): Pt[] {
+  const boxes = sigils.map((s) => {
+    const b = sigilBox(s);
+    const [a, c] = [toGuide(L, { x: b.minX, y: b.minY }), toGuide(L, { x: b.maxX, y: b.maxY })];
+    return { minX: a.x, minY: a.y, maxX: c.x, maxY: c.y };
+  });
+  const guide = {
+    minX: Math.min(...boxes.map((b) => b.minX)),
+    maxX: Math.max(...boxes.map((b) => b.maxX)),
+    maxY: Math.max(...boxes.map((b) => b.maxY)),
+  };
+  const f = L.field;
+  const below = mage.y - 50 - (guide.maxY + 40);
+  if (below >= 0) {
+    const y = guide.maxY + 40 + below / 2;
+    return Array.from({ length: n }, (_, i) => ({ x: f.x + ((i + 0.5) / n) * f.width, y }));
+  }
+  const left = { x: (f.x + guide.minX) / 2, w: guide.minX - f.x };
+  const right = { x: (guide.maxX + f.x + f.width) / 2, w: f.x + f.width - guide.maxX };
+  return Array.from({ length: n }, (_, i) => {
+    const side = i % 2 === 0 ? right : left;
+    const row = Math.floor(i / 2);
+    const rows = Math.ceil(n / 2);
+    return { x: side.x, y: f.y + 40 + ((row + 0.5) / rows) * (f.height - 90) };
+  });
 }
 
 /** A frame point placed on screen at the guide. */
@@ -392,7 +427,7 @@ function drawAim(ctx: CanvasRenderingContext2D, st: PracticeState, now: number):
 /** Where a frame point is drawn for the stroke being drawn: the guide placed so its start sits under the finger's first touch. */
 function placer(st: PracticeState, L: PracticeLayout): (p: Pt) => Pt {
   const s0 = st.stroke[0];
-  const origin = toGuide(L, { x: 0, y: 0 });
+  const origin = toGuide(L, st.shared?.sigil.points[0] ?? { x: 0, y: 0 });
   const off = s0 ? { x: s0.x - origin.x, y: s0.y - origin.y } : { x: 0, y: 0 };
   return (p) => {
     const q = toGuide(L, p);
@@ -706,6 +741,25 @@ function drawShape(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, si
   polyline(ctx, st.stroke);
 }
 
+/** The small line at the bottom while idle: what a tap does. */
+export function idleTip(st: PracticeState): string {
+  if (st.drill) return 'Trace it again and again · Done to go back';
+  const tries = st.lesson ? `${st.lessons.good} of ${TUNING.lessons.passAfter} good tries · ` : '';
+  return `${tries}Tap a piece to drill it`;
+}
+
+/** The corner button: a rounded outline with its label. */
+function drawCorner(ctx: CanvasRenderingContext2D, L: PracticeLayout, label: string): void {
+  const c = L.corner;
+  ctx.strokeStyle = COLORS.faint;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(c.x + 4, c.y + 6, c.width - 8, c.height - 12, 10);
+  ctx.stroke();
+  ctx.textBaseline = 'middle';
+  text(ctx, label, c.x + c.width / 2, c.y + c.height / 2 + 0.5, '12px system-ui, sans-serif', COLORS.ink);
+}
+
 /** The lane's width on screen at a mastery stage: twice how far from the line still counts as on it. */
 export const laneWidth = (stage: Stage): number => 2 * TUNING.mastery.lane[stage];
 
@@ -743,7 +797,11 @@ export function headline(st: PracticeState): { title: string; detail: string; co
     return { title, detail: `${k + 1} of ${pieces.length}: ${name}`, color };
   }
   if (st.message) return st.message;
-  return { title: st.focus.name, detail: stageLine(st), color: SCHOOL_COLORS[st.focus.school] };
+  const color = SCHOOL_COLORS[st.focus.school];
+  if (st.drill) return { title: `Drill: ${pieceName(st.drill.sigil.pieces[0]!)}`, detail: stageLine(st), color };
+  const lesson = st.lesson;
+  if (lesson) return { title: `Lesson ${st.lessons.step + 1} of ${LESSONS.length}: ${lesson.title}`, detail: lesson.how, color };
+  return { title: st.focus.name, detail: stageLine(st), color };
 }
 
 /** Draws the practice yard in logical units. `now` is in milliseconds, on the same clock as the state's `lastAt`. */
@@ -775,5 +833,6 @@ export function drawPractice(ctx: CanvasRenderingContext2D, v: View, st: Practic
   if (st.streak > 1) text(ctx, `Streak ${st.streak}`, 10, v.height - 12, '11px system-ui, sans-serif', COLORS.faint, 'left');
   if (st.phase === 'shape' && !st.drawing) text(ctx, st.aiming ? 'Tap your mage to let it go' : 'Tap to let it go', mid, v.height - 12, '11px system-ui, sans-serif', COLORS.faint);
   else if (st.phase === 'select' && !st.drawing && st.message && st.last) text(ctx, scoreLine(st.last.score), mid, v.height - 30, '11px system-ui, sans-serif', COLORS.faint);
-  else if (st.phase === 'select' && !st.drawing && !st.message) text(ctx, 'Follow the dot · Tap for another spell', mid, v.height - 30, '11px system-ui, sans-serif', COLORS.faint);
+  else if (st.phase === 'select' && !st.drawing && !st.message) text(ctx, idleTip(st), mid, v.height - 30, '11px system-ui, sans-serif', COLORS.faint);
+  if (st.phase === 'select' && !st.drawing) drawCorner(ctx, L, st.corner.label);
 }

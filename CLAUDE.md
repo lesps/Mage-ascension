@@ -23,7 +23,8 @@ design lives in the Claude Doc "Mage progression roguelike: design"; work goes m
   chain (Fireball starts with Fire Bolt).
 - Mastery belongs to glyphs (`src/core/Mastery.ts`): a spell's stage is its least practised piece's,
   and `rulesFor(stage)` sets the lane and whether it's judged as Learning (always casts, no clock).
-  Compare spells at lift on strict terms, then score the pick by its own stage.
+  Compare spells at lift on strict terms, then score the pick by its own stage. Lessons and drills
+  use `pieceSigil` (one glyph on its own, counted toward the same glyph's mastery).
 - Keep each point's timestamp (`TimedPt`) through selection and scoring.
 - Effects take a random source (`Rng`) so tests can seed them.
 - Draw in logical units from `src/render/Viewport.ts`: the short side of the screen is 360 units in

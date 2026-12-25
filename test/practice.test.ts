@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
-import { drawPractice, FRAME, headline, practiceLayout, reminderSpots, toGuide } from '../src/render/Practice';
+import { drawPractice, FRAME, headline, practiceLayout, reminderSpots, sigilBox, toGuide } from '../src/render/Practice';
 import { fitView, View } from '../src/render/Viewport';
 import { ABJURATION_OPENING, EVOCATION_OPENING, GLYPHS, FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, METEOR_SWARM, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
 import { pathLength, resample, TimedPt } from '../src/core/Trace';
@@ -10,6 +10,7 @@ import { seeded } from './seeded';
 import { RUNS } from './props';
 import { TUNING } from '../src/core/Tuning';
 import { freshMastery, Mastery } from '../src/core/Mastery';
+import { LESSONS } from '../src/core/Lessons';
 
 const SCREENS = [
   [375, 667],
@@ -189,7 +190,7 @@ describe('learning a sigil', () => {
     expect(headline(st).title).toBe(SIGILS[0]!.name);
     expect(headline(st).detail).toBe('Learning: 5 clean casts to Practised');
     for (let k = 1; k <= SIGILS.length; k++) {
-      st.down({ x: 100, y: 500, t: 0 });
+      st.down({ x: 6, y: 300, t: 0 });
       st.release(seeded(1), 0);
       expect(st.focus).toBe(SIGILS[k % SIGILS.length]);
     }
@@ -203,7 +204,7 @@ describe('learning a sigil', () => {
     expect(st.message).not.toBeNull();
     if (st.phase === 'shape') {
       // A rough Fireball can still cast the Fire Bolt inside it: let that go first.
-      st.down({ x: 100, y: 500, t: 0 });
+      st.down({ x: 6, y: 300, t: 0 });
       st.release(seeded(1), 0);
     }
     st.down({ x: 100, y: 500, t: 0 });
@@ -553,6 +554,16 @@ describe('drawing the practice yard', () => {
       watching.release(seeded(1), 0);
       watching.idle = 1.5;
       states.push(watching);
+      LESSONS.forEach((_, step) => {
+        const taught = new PracticeState(SIGILS, freshMastery(), { step, good: 1, skipped: false });
+        taught.resize(v);
+        taught.idle = 5;
+        states.push(taught);
+      });
+      const drilling = state(v);
+      drilling.down({ ...toGuide(L, FIRE_BOLT.points[FIRE_BOLT.pieces[1]!.from + 5]!), t: 0 });
+      drilling.release(seeded(1), 0);
+      states.push(drilling);
       for (const st of states) {
         const { ctx, texts } = stubCanvas();
         drawPractice(ctx, v, st, st === states[states.length - 1] ? 9000 : 1200, '0.3.1');
@@ -609,5 +620,126 @@ describe('learning a spell', () => {
     const st = state(undefined, practised);
     trace(st, FIRE_BOLT, FIRE_BOLT.parSeconds, 30);
     expect(['fizzle', 'backfire']).toContain(st.release(seeded(1), 0));
+  });
+});
+
+/** A fresh player, starting the lessons. */
+function pupil(mastery: Mastery = freshMastery()): PracticeState {
+  const st = new PracticeState(SIGILS, mastery, { step: 0, good: 0, skipped: false });
+  st.resize(fitView(390, 844));
+  return st;
+}
+
+function tap(st: PracticeState, at: { x: number; y: number }) {
+  st.down({ ...at, t: 0 });
+  return st.release(seeded(1), 50);
+}
+
+describe('lessons', () => {
+  it('starts with the flame alone, and moves on after three good tries', () => {
+    const st = pupil();
+    const saved: number[] = [];
+    st.onLessons = (p) => saved.push(p.step);
+    expect(st.known).toEqual([LESSONS[0]!.sigil]);
+    expect(headline(st).title).toBe('Lesson 1 of 8: The flame');
+    for (let i = 0; i < 3; i++) {
+      trace(st, LESSONS[0]!.sigil);
+      st.release(seeded(i), i);
+      expect(st.phase).toBe('select');
+    }
+    expect(st.lessons.step).toBe(1);
+    expect(saved).toEqual([0, 0, 1]);
+    expect(headline(st).detail).toBe('Lesson passed! Next: The Evocation mark');
+    expect(st.mastery.clean.flame).toBe(3);
+  });
+
+  it('counts a Fire Bolt only once it hits a dummy, and an aim only once it’s dragged', () => {
+    const st = pupil();
+    st.setProgress(freshMastery(), { step: 2, good: 0, skipped: false });
+    expect(st.known).toEqual([FIRE_BOLT]);
+    const cast = (aim: (d: { x: number; y: number }) => void) => {
+      trace(st, FIRE_BOLT);
+      st.release(seeded(1), 0);
+      aim(st.yard.dummies[0]!);
+      return st.release(seeded(1), 1);
+    };
+    cast(() => aimAt(st, { x: st.yard.mage.x - 150, y: st.yard.mage.y + 10 }));
+    expect(st.lessons.good).toBe(0);
+    for (let i = 0; i < 3; i++) cast((d) => aimAt(st, d));
+    expect(st.lessons.step).toBe(3);
+    cast((d) => aimAt(st, d));
+    expect(st.lessons.good).toBe(0);
+    cast((d) => aimAt(st, { x: d.x - 80, y: d.y }, d));
+    expect(st.lessons.good).toBe(1);
+  });
+
+  it('stands the dummies clear of the guide while teaching', () => {
+    for (const [w, h] of SCREENS) {
+      LESSONS.forEach((lesson, step) => {
+        const st = new PracticeState(SIGILS, freshMastery(), { step, good: 0, skipped: false });
+        st.resize(fitView(w, h));
+        const L = practiceLayout(st.view);
+        for (const s of [lesson.sigil]) {
+          const b = sigilBox(s);
+          const [a, c] = [toGuide(L, { x: b.minX, y: b.minY }), toGuide(L, { x: b.maxX, y: b.maxY })];
+          for (const d of st.yard.dummies) {
+            const inside = d.x > a.x && d.x < c.x && d.y > a.y && d.y < c.y;
+            expect(inside, `${w}x${h} ${lesson.title} dummy ${d.id}`).toBe(false);
+          }
+        }
+      });
+    }
+  });
+
+  it('cancels when you lift after the mark, even with only one spell to follow', () => {
+    const st = pupil();
+    st.setProgress(freshMastery(), { step: 2, good: 0, skipped: false });
+    const L = practiceLayout(st.view);
+    const mark = FIRE_BOLT.pieces[0]!;
+    const pts = resample(FIRE_BOLT.points.slice(mark.from, mark.to + 1), 40).map((p, i) => ({ ...toGuide(L, p), t: i * 10 }));
+    st.down(pts[0]!);
+    for (const p of pts.slice(1)) st.move(p);
+    expect(st.release(seeded(1), 0)).toBe('cancel');
+  });
+
+  it('skips to the open yard from the corner, and the corner starts the lessons again', () => {
+    const st = pupil();
+    const c = practiceLayout(st.view).corner;
+    expect(st.corner.label).toBe('Skip lessons');
+    tap(st, { x: c.x + c.width / 2, y: c.y + c.height / 2 });
+    expect(st.lessons.skipped).toBe(true);
+    expect(st.known).toEqual(SIGILS);
+    expect(st.corner.label).toBe('Lessons');
+    tap(st, { x: c.x + c.width / 2, y: c.y + c.height / 2 });
+    expect(st.lesson).toBe(LESSONS[0]);
+  });
+
+  it('keeps Meteor Swarm back after the lessons until Fireball is Memorised', () => {
+    const done = new PracticeState(SIGILS, freshMastery(), { step: LESSONS.length, good: 0, skipped: false });
+    expect(done.known).not.toContain(METEOR_SWARM);
+    const memorised = new PracticeState(SIGILS, MEMORISED, { step: LESSONS.length, good: 0, skipped: false });
+    expect(memorised.known).toContain(METEOR_SWARM);
+  });
+});
+
+describe('drilling one piece', () => {
+  it('drills a piece you tap in the walkthrough, counts it toward its glyph, and goes back on Done', () => {
+    const st = state();
+    const L = practiceLayout(st.view);
+    const flame = FIRE_BOLT.pieces[1]!;
+    tap(st, toGuide(L, FIRE_BOLT.points[flame.from + Math.floor((flame.to - flame.from) / 2)]!));
+    expect(st.drill?.sigil.pieces[0]!.glyph.id).toBe('flame');
+    expect(headline(st).title).toBe('Drill: Flame');
+    expect(st.corner.label).toBe('Done');
+    trace(st, st.drill!.sigil);
+    st.release(seeded(1), 0);
+    expect(st.phase).toBe('select');
+    expect(st.mastery.clean.flame).toBe(1);
+    expect(headline(st).title).toMatch(/^Flame \d+%/);
+    const c = practiceLayout(st.view).corner;
+    tap(st, { x: c.x + 10, y: c.y + 10 });
+    expect(st.drill).toBeNull();
+    expect(st.focus).toBe(FIRE_BOLT);
+    expect(st.known).toEqual(SIGILS);
   });
 });

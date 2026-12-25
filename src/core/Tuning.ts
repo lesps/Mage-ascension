@@ -90,6 +90,15 @@ export const TUNING = {
     /** While learning, the guide's light waits this many logical units ahead of the finger. */
     leadUnits: 60,
   },
+  /** The lessons (see Lessons.ts). */
+  lessons: {
+    /** Good tries that pass a lesson. */
+    passAfter: 3,
+    /** An aim counts as dragged once the finger has moved this many logical units from where it went down. */
+    dragAtLeast: 40,
+    /** A tap this close to a piece of the walkthrough (logical units) drills that piece. */
+    pieceReach: 24,
+  },
   /** Aiming a projectile from your mage (see Practice.ts). */
   aim: {
     /** Lifting within this many logical units of your mage lets the spell go instead of firing it. */

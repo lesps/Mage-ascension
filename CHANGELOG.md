@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.8 (2026-12-25)
+
+The rest of the training plan.
+
+- Lessons: eight short steps, one skill at a time, each passed after three good tries. The flame
+  alone, the Evocation mark alone, Fire Bolt fired at a dummy, aiming by dragging, Lightning Bolt,
+  Fireball (lift or go on, then the circle), the Abjuration mark, then Shield. The yard knows only
+  the spells taught so far. "Skip lessons" in the corner opens every spell, and "Lessons" starts
+  them again. Progress is saved (new `lessons` save key, in backups).
+- After the lessons, Meteor Swarm waits until Fireball is Memorised.
+- Drill one piece: tap a piece in the walkthrough to trace just that glyph again and again, with
+  its own score. It counts toward the glyph's mastery; "Done" goes back.
+- Clear space to draw: during lessons the dummies stand clear of the guide, in a row below it or
+  either side of it.
+- Lifting after only the mark now cancels even when the yard knows a single spell.
+
 ## 0.3.7 (2026-12-25)
 
 The first part of the training plan, after your feel test of 0.3.6 ("too difficult to do").
