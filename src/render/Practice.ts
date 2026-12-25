@@ -1,6 +1,6 @@
 import { demoAt, demoSeconds, joinFractions, pieceName } from '../core/Coach';
 import { spellToNext, Stage, STAGE_NAMES } from '../core/Mastery';
-import { LESSONS } from '../core/Lessons';
+import { isPiece, LESSONS } from '../core/Lessons';
 import { OPENINGS, School, Sigil, SIGILS } from '../core/Sigils';
 import { pathLength, Pt, resample } from '../core/Trace';
 import { TUNING } from '../core/Tuning';
@@ -745,7 +745,7 @@ function drawShape(ctx: CanvasRenderingContext2D, v: View, st: PracticeState, si
 export function idleTip(st: PracticeState): string {
   if (st.drill) return 'Trace it again and again · Done to go back';
   const tries = st.lesson ? `${st.lessons.good} of ${TUNING.lessons.passAfter} good tries · ` : '';
-  return `${tries}Tap a piece to drill it`;
+  return `${tries}${isPiece(st.focus) ? 'Trace it in one stroke' : 'Tap a piece to drill it'}`;
 }
 
 /** The corner button: a rounded outline with its label. */

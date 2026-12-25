@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
-import { drawPractice, FRAME, headline, practiceLayout, reminderSpots, sigilBox, toGuide } from '../src/render/Practice';
+import { drawPractice, FRAME, headline, idleTip, practiceLayout, reminderSpots, sigilBox, toGuide } from '../src/render/Practice';
 import { fitView, View } from '../src/render/Viewport';
 import { ABJURATION_OPENING, EVOCATION_OPENING, GLYPHS, FIRE_BOLT, FIREBALL, LIGHTNING_BOLT, METEOR_SWARM, SHIELD, Sigil, SIGILS } from '../src/core/Sigils';
 import { pathLength, resample, TimedPt } from '../src/core/Trace';
@@ -642,6 +642,7 @@ describe('lessons', () => {
     st.onLessons = (p) => saved.push(p.step);
     expect(st.known).toEqual([LESSONS[0]!.sigil]);
     expect(headline(st).title).toBe('Lesson 1 of 8: The flame');
+    expect(idleTip(st)).toBe('0 of 3 good tries · Trace it in one stroke');
     for (let i = 0; i < 3; i++) {
       trace(st, LESSONS[0]!.sigil);
       st.release(seeded(i), i);
