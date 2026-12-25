@@ -3,6 +3,7 @@ import * as fc from 'fast-check';
 import { MemoryStore, readJson } from '../src/meta/Store';
 import { Format, loadSave, writeSave } from '../src/meta/Versioned';
 import { PROFILE, Profile } from '../src/meta/Profile';
+import { MASTERY, MasterySave } from '../src/meta/MasterySave';
 import { applyBackup, BACKUP_VERSION, makeBackup, parseBackup, SAVE_KEYS } from '../src/meta/Backup';
 import { RUNS } from './props';
 
@@ -118,5 +119,27 @@ describe('backups', () => {
     Profile.open(s, new Date());
     applyBackup(s, { format: 'mage-save', version: BACKUP_VERSION, exported: '', saves: { profile: null } });
     expect(s.load('profile')).toBeNull();
+  });
+});
+
+describe('mastery save', () => {
+  it('starts empty, reads back what it wrote, and is part of every backup', () => {
+    const s = new MemoryStore();
+    expect(MasterySave.load(s)).toEqual({ clean: {} });
+    MasterySave.save(s, { clean: { flame: 7, 'evocation-opening': 12 } });
+    expect(MasterySave.load(s)).toEqual({ clean: { flame: 7, 'evocation-opening': 12 } });
+    expect(SAVE_KEYS).toContain(MASTERY.key);
+  });
+
+  it('repairs anything it can’t trust instead of throwing', () => {
+    fc.assert(
+      fc.property(fc.anything(), (junk) => {
+        const s = new MemoryStore();
+        s.save('mastery', JSON.stringify({ version: 1, clean: junk }));
+        const m = MasterySave.load(s);
+        for (const v of Object.values(m.clean)) expect(Number.isInteger(v) && v > 0).toBe(true);
+      }),
+      { numRuns: RUNS },
+    );
   });
 });

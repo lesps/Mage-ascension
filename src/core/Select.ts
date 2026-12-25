@@ -1,5 +1,5 @@
 import { endDirection, Glyph, makeSigil, Sigil, startsWith } from './Sigils';
-import { normalize, pathLength, Pt, resample, scoreTrace, TimedPt, TraceScore } from './Trace';
+import { CastRules, landed, normalize, pathLength, Pt, resample, scoreTrace, STRICT, TimedPt, TraceScore } from './Trace';
 import { TUNING, Tuning } from './Tuning';
 
 /** A glyph leaving a node of the selection tree, placed where it is drawn (frame units). */
@@ -161,6 +161,9 @@ export class Selector {
   private readonly dense: Dense[];
   private measuredAt = 0;
 
+  /** How strictly each spell is judged at lift, from its mastery stage. */
+  rulesFor: (s: Sigil) => CastRules = () => STRICT;
+
   constructor(
     readonly known: Sigil[],
     readonly unit: number,
@@ -205,16 +208,19 @@ export class Selector {
    * best, scored against its own template. Lifting at the end of the flame casts Fire Bolt this
    * way. If that would fizzle or backfire because you stopped partway into the next piece, the
    * spell you had already finished casts instead, at reduced power: stopping partway round
-   * Fireball's loop casts Fire Bolt. Null for a tap or scratch.
+   * Fireball's loop casts Fire Bolt. Spells are compared on the same strict terms, then the pick is
+   * scored by its own stage's rules. Null for a tap or scratch.
    */
   resolve(stroke: TimedPt[]): Resolved | null {
-    let pick: Resolved | null = null;
+    let best: { sigil: Sigil; precision: number } | null = null;
     for (const sigil of this.alive) {
       const score = scoreTrace(stroke, sigil, this.tuning);
       if (!score) return null;
-      if (!pick || score.precision > pick.score.precision) pick = { sigil, score, stroke, unfinished: null };
+      if (!best || score.precision > best.precision) best = { sigil, precision: score.precision };
     }
-    if (!pick || pick.score.outcome === 'clean' || pick.score.outcome === 'overchannel') return pick;
+    if (!best) return null;
+    const pick: Resolved = { sigil: best.sigil, score: scoreTrace(stroke, best.sigil, this.tuning, this.rulesFor(best.sigil))!, stroke, unfinished: null };
+    if (landed(pick.score)) return pick;
     const finished = this.finished(stroke, pick.sigil);
     return finished ?? pick;
   }
@@ -228,8 +234,8 @@ export class Selector {
       const cut = this.cutAt(stroke, p);
       const part = stroke.slice(0, cut + 1);
       if (total < pathLength(part) * goneOnBy) continue;
-      const score = scoreTrace(part, p, this.tuning);
-      if (!score || !(score.outcome === 'clean' || score.outcome === 'overchannel')) continue;
+      const score = scoreTrace(part, p, this.tuning, this.rulesFor(p));
+      if (!score || !landed(score)) continue;
       return { sigil: p, score: { ...score, power: score.power * unfinishedPower }, stroke: part, unfinished: sigil };
     }
     return null;

@@ -38,6 +38,8 @@ export function joinFractions(s: Sigil): number[] {
 
 export interface PieceScore {
   name: string;
+  /** The glyph's id, which mastery is counted by. */
+  glyph: string;
   /** The samples of the coached trace (`Coaching.points`) this piece covers, inclusive. */
   from: number;
   to: number;
@@ -102,7 +104,7 @@ function normalizeBy(pts: Pt[], whole: Pt[]): Pt[] {
  * it, then every piece is compared with its own stretch of the sigil, at the whole sigil's place
  * and size, so a piece drawn too big still shows. Then picks the one thing to try next.
  */
-export function coach(sigil: Sigil, stroke: Pt[], score: TraceScore, tuning: Tuning = TUNING): Coaching {
+export function coach(sigil: Sigil, stroke: Pt[], score: TraceScore, tuning: Tuning = TUNING, lane = 0): Coaching {
   const { perfectBelow, zeroAt } = tuning.precision;
   const n = tuning.samples;
   const dense = resample(stroke, DENSE_STROKE);
@@ -115,11 +117,13 @@ export function coach(sigil: Sigil, stroke: Pt[], score: TraceScore, tuning: Tun
     const from = mine.length;
     mine.push(...resample(dense.slice(bounds[k]!, bounds[k + 1]! + 1), m));
     goal.push(...resample(sigil.points.slice(p.from, p.to + 1), m));
-    return { name: pieceName(p), from, to: mine.length - 1 };
+    return { name: pieceName(p), glyph: p.glyph.id, from, to: mine.length - 1 };
   });
   const a = normalizeBy(mine, mine);
   const b = normalizeBy(goal, goal);
-  const errors = a.map((p, i) => Math.hypot(p.x - b[i]!.x, p.y - b[i]!.y));
+  // Inside the lane counts as on the line, as in the whole trace's score.
+  const slack = lane / rmsOf(mine);
+  const errors = a.map((p, i) => Math.max(0, Math.hypot(p.x - b[i]!.x, p.y - b[i]!.y) - slack));
   const pieces = ranges.map((r) => {
     const own = errors.slice(r.from, r.to + 1);
     const mean = own.reduce((s, e) => s + e, 0) / own.length;
@@ -130,7 +134,8 @@ export function coach(sigil: Sigil, stroke: Pt[], score: TraceScore, tuning: Tun
   const par = sigil.parSeconds.toFixed(1);
   const shapeHeld = score.precision >= tuning.overchannelPrecision;
   let hint: string;
-  if (score.outcome === 'overchannel') hint = 'Every piece held. Overchannelled!';
+  if (score.learning) hint = weakest.precision >= tuning.mastery.cleanPiece ? 'Every piece held. Take your time' : `Follow the lane through the ${w}`;
+  else if (score.outcome === 'overchannel') hint = 'Every piece held. Overchannelled!';
   else if (score.outcome === 'clean') hint = shapeHeld ? 'Every piece held. A bit quicker overchannels' : `Tighten the ${w} to overchannel`;
   else if (score.precision >= tuning.fizzleBelow) hint = `Close. Draw it quicker: about ${par} s`;
   else if (score.seconds < sigil.parSeconds * tuning.coach.rushedBelow) hint = `Slow down through the ${w}`;

@@ -1,3 +1,4 @@
+import { MasterySave } from '../meta/MasterySave';
 import { Profile } from '../meta/Profile';
 import { Store } from '../meta/Store';
 import { TimedPt } from '../core/Trace';
@@ -34,6 +35,8 @@ export class App {
 
   start(): void {
     Profile.open(this.store, new Date());
+    this.practice.mastery = MasterySave.load(this.store);
+    this.practice.onMastery = (m) => MasterySave.save(this.store, m);
     const relayout = () => this.resize();
     addEventListener('resize', relayout);
     visualViewport?.addEventListener('resize', relayout);
